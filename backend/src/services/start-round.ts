@@ -6,9 +6,10 @@ import type { SessionPhase } from '../domain/state-machines/index.js';
 import { RoundTimer, type TimedRound } from '../jobs/round-timer.js';
 import type { RealtimeEmitter } from '../realtime/emitter.js';
 import type { TimerSyncService } from '../realtime/timer-sync.js';
+import { SIGNED_URL_TTL_SECONDS, treasureImagePath, type TreasureImageService } from './treasure-image.js';
 
 /** The `round:started` image URL is valid for 4 hours (BE-20). */
-export const ROUND_IMAGE_URL_TTL_SECONDS = 4 * 60 * 60;
+export const ROUND_IMAGE_URL_TTL_SECONDS = SIGNED_URL_TTL_SECONDS.published;
 
 /** Everything API 10 checks, read from storage. */
 export interface StartRoundContext {
@@ -51,6 +52,13 @@ export interface RoundStore {
 /** Signed URL of the approved treasure's image (BE-35). */
 export interface TreasureImageUrls {
   signedUrl(sessionId: string, candidateId: string, ttlSeconds: number): Promise<string>;
+}
+
+/** `TreasureImageUrls` backed by the BE-35 image service: the approved image's stored path, signed. */
+export function treasureImageUrls(images: Pick<TreasureImageService, 'signImageUrl'>, eventId: string): TreasureImageUrls {
+  return {
+    signedUrl: (_sessionId, candidateId, ttlSeconds) => images.signImageUrl(treasureImagePath(eventId, candidateId), ttlSeconds),
+  };
 }
 
 export interface StartRoundDeps {

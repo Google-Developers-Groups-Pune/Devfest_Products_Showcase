@@ -325,3 +325,27 @@ describe('latestStarted', () => {
     expect(latestStarted([round('unstarted', null)])).toBeUndefined();
   });
 });
+
+describe('treasureImageUrls (BE-35)', () => {
+  it('signs the approved treasure image for 4 hours', async () => {
+    const { treasureImageUrls } = await import('../../src/services/start-round.js');
+    const { MemoryImageStore, TreasureImageService, treasureImagePath } = await import('../../src/services/treasure-image.js');
+    const imageClock = new FakeClock(START);
+    const store = new MemoryImageStore(imageClock);
+    const agents = createFakeAgents();
+    const images = new TreasureImageService({ images: agents.image, filter: agents.filter, store });
+    await store.save(treasureImagePath('evt_1', 'cnd_1'), new Uint8Array([1]), 'image/jpeg');
+
+    const url = await treasureImageUrls(images, 'evt_1').signedUrl('ses_1', 'cnd_1', ROUND_IMAGE_URL_TTL_SECONDS);
+    expect(url).toContain(treasureImagePath('evt_1', 'cnd_1'));
+    expect(decodeURIComponent(url)).toContain('expires=2026-12-05T14:00:00.000Z');
+  });
+
+  it('fails if the approved treasure has no stored image, so the round does not start', async () => {
+    const { treasureImageUrls } = await import('../../src/services/start-round.js');
+    const { MemoryImageStore, TreasureImageService } = await import('../../src/services/treasure-image.js');
+    const agents = createFakeAgents();
+    const images = new TreasureImageService({ images: agents.image, filter: agents.filter, store: new MemoryImageStore(new FakeClock(START)) });
+    await expect(treasureImageUrls(images, 'evt_1').signedUrl('ses_1', 'cnd_missing', 60)).rejects.toThrow();
+  });
+});
