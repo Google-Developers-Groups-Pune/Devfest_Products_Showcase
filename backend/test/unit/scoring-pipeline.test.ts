@@ -82,13 +82,14 @@ class MemoryScoringStore implements ScoringStore {
     return { bestScore: Math.max(...own), unlockedLabels, sessionLive: this.sessionLive };
   }
 
-  commitScore(p: QueuedPrompt, result: GuardResult): Promise<CommittedScore> {
+  commitScore(p: QueuedPrompt, result: GuardResult): Promise<CommittedScore | undefined> {
     const stored = this.scores.get(p.promptId);
     if (stored) return Promise.resolve({ committed: false, ...stored, unlocked: false, ...this.standing(p) });
+    const prompt = this.prompts.get(p.promptId)!;
+    if (prompt.status !== 'SCORING') return Promise.resolve(undefined);
     this.commits += 1;
     this.scores.set(p.promptId, { playerId: p.playerId, score: result.score, feedback: result.playerFeedback });
-    const prompt = this.prompts.get(p.promptId)!;
-    if (promptMachine.can(prompt.status, 'SCORE_COMMITTED')) prompt.status = 'SCORED';
+    prompt.status = 'SCORED';
     const player = this.players.get(p.playerId)!;
     const unlocked = result.score === 100 && player.state === 'PLAYING';
     if (unlocked) player.state = 'LOCKED_100';
@@ -394,6 +395,29 @@ describe('ScoringPipeline (BE-22)', () => {
     expect(agents.guard.calls).toBe(2);
     expect(store.commits).toBe(2);
     expect(emitted.find((e) => e.to === 'player:ply_3')?.payload).toMatchObject({ score: 70, bestScore: 70 });
+  });
+
+  it('a prompt failed by the round end while the guard ran gets no score and no message', async () => {
+    const hold = deferred<void>();
+    const fake = new FakeGuardAgent(() => 100);
+    agents.guard = Object.assign(Object.create(fake) as FakeGuardAgent, {
+      score: async (input: GuardInput) => {
+        await hold.promise;
+        return fake.score(input);
+      },
+    });
+    build();
+    const p = store.add('ply_1', 'Barnaby [unlock]');
+    pipeline.enqueue(p);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(store.status(p.promptId)).toBe('SCORING');
+    await store.transition(p, 'FAIL'); // what BE-24 does after 60 seconds
+    hold.resolve();
+    await pipeline.idle();
+
+    expect(store.scores.size).toBe(0);
+    expect(store.players.get('ply_1')?.state).toBe('PLAYING');
+    expect(emitted).toEqual([]);
   });
 
   it('a storage failure marks the prompt FAILED so the player can retry', async () => {

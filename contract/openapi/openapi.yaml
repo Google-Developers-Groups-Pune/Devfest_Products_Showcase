@@ -1085,7 +1085,7 @@ paths:
           example: rnd_1
       responses:
         "200":
-          description: Provisional or confirmed result.
+          description: Provisional or confirmed result. A discarded round answers 409 `RESULT_NOT_READY`.
           headers:
             X-Correlation-Id:
               $ref: "#/components/headers/X-Correlation-Id"
@@ -1136,6 +1136,18 @@ paths:
               examples:
                 RESULT_NOT_READY:
                   $ref: "#/components/examples/RESULT_NOT_READY"
+        "404":
+          description: "`NOT_FOUND`: no round has this ID."
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/X-Correlation-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                NOT_FOUND:
+                  $ref: "#/components/examples/NOT_FOUND"
   /api/controller/rounds/{id}/confirm:
     post:
       operationId: confirmResult

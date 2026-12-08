@@ -95,12 +95,12 @@ export function firestoreScoringStore(repos: ScoringStoreRepos, eventId: string)
       });
     },
 
-    async commitScore(p, result, committedAt): Promise<CommittedScore> {
+    async commitScore(p, result, committedAt): Promise<CommittedScore | undefined> {
       const scoreRef = repos.scores(roundOf(p)).ref(p.promptId);
       const promptRef = repos.prompts(roundOf(p)).ref(p.promptId);
       const playerRef = repos.players(sessionOf(p)).ref(p.playerId);
 
-      return repos.db.runTransaction(async (tx) => {
+      return repos.db.runTransaction(async (tx): Promise<CommittedScore | undefined> => {
         const [existing, prompt, player] = await Promise.all([tx.get(scoreRef), tx.get(promptRef), tx.get(playerRef)]);
         const stored = existing.data();
         if (stored) {
@@ -108,6 +108,8 @@ export function firestoreScoringStore(repos: ScoringStoreRepos, eventId: string)
           const now = await standing(tx, p);
           return { committed: false, score: stored.score, feedback: stored.feedback, unlocked: false, ...now };
         }
+        // Only a prompt still being scored can get a score. One failed at round end (BE-24) never does.
+        if (prompt.data()?.status !== 'SCORING') return undefined;
         const doc: ScoreDoc = {
           promptId: p.promptId,
           playerId: p.playerId,
@@ -122,10 +124,7 @@ export function firestoreScoringStore(repos: ScoringStoreRepos, eventId: string)
         const now = await standing(tx, p, doc);
 
         tx.create(scoreRef, doc);
-        const status = prompt.data()?.status;
-        if (status && promptMachine.can(status, 'SCORE_COMMITTED')) {
-          tx.update(promptRef, { status: promptMachine.transition(status, 'SCORE_COMMITTED') });
-        }
+        tx.update(promptRef, { status: promptMachine.transition('SCORING', 'SCORE_COMMITTED') });
         // Only PLAYING can lock: once LOCKED_100 a player stays there, and after the round ends
         // the score still counts for the result (BE-24) but the state no longer moves.
         const state = player.data()?.state;

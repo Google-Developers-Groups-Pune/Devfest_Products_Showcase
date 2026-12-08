@@ -5,7 +5,7 @@ import type { SessionRef } from './paths.js';
 import { DuplicateDocumentError, type Repositories } from './repositories/index.js';
 
 /** The repositories this store uses. A narrow type, so tests can pass their own. */
-export type PromptIntakeRepos = Pick<Repositories, 'sessions' | 'rounds' | 'players' | 'prompts'>;
+export type PromptIntakeRepos = Pick<Repositories, 'sessions' | 'rounds' | 'players' | 'prompts' | 'result'>;
 
 /** Firestore-backed `PromptIntakeStore` (BE-21), on top of the BE-03 prompt repository. */
 export function firestorePromptIntakeStore(repos: PromptIntakeRepos): PromptIntakeStore {
@@ -21,6 +21,7 @@ export function firestorePromptIntakeStore(repos: PromptIntakeRepos): PromptInta
       const prompts = repos.prompts({ ...sessionRef, roundId: round.id });
       const sessionDoc = repos.sessions(player.eventId).ref(player.sessionId);
       const playerDoc = repos.players(sessionRef).ref(player.playerId);
+      const resultDoc = repos.result({ ...sessionRef, roundId: round.id }).ref;
 
       try {
         const created = await prompts.create({
@@ -30,7 +31,9 @@ export function firestorePromptIntakeStore(repos: PromptIntakeRepos): PromptInta
           receivedAt: prompt.receivedAt,
           // Same transaction as the sequence number, so a check cannot go stale before the write.
           check: async (tx, roundDoc) => {
-            const [session, playerSnap] = await Promise.all([tx.get(sessionDoc), tx.get(playerDoc)]);
+            const [session, playerSnap, result] = await Promise.all([tx.get(sessionDoc), tx.get(playerDoc), tx.get(resultDoc)]);
+            // Once the result is calculated (BE-24) nothing more can count, whatever the receipt time.
+            if (result.exists) throw new AppError(409, 'ROUND_EXPIRED', 'Time is up. That prompt arrived after the round ended.');
             assertCanSubmit(
               session.data()?.phase,
               playerSnap.data()?.state,

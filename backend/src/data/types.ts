@@ -182,12 +182,25 @@ export interface AgentErrorDoc {
 /** .../result/current. PRD: Result. */
 export interface ResultDoc {
   roundId: string;
-  ranking: Array<{ playerId: string; bestScore: number; promptId: string }>;
+  /** In rank order (BE-24). Players with no score are last, with nulls. */
+  ranking: Array<{
+    playerId: string;
+    slotNumber: number;
+    /** Public label at the time of the result. */
+    label: string;
+    bestScore: number | null;
+    /** The deciding submission. */
+    promptId: string | null;
+    sequence: number | null;
+    receivedAt: Timestamp | null;
+  }>;
   winnerPlayerId: string | null;
   bestScore: number | null;
   decidingPromptId: string | null;
   tieBreak: string | null;
   confirmation: 'PROVISIONAL' | 'CONFIRMED' | 'DISCARDED';
+  /** When the provisional result was calculated (BE-24). */
+  calculatedAt?: Timestamp;
   /** Set when confirmed (BE-25). Counts confirmed sessions only (D35). */
   roundNumber?: number | null;
   /** Set when confirmed (BE-25). */

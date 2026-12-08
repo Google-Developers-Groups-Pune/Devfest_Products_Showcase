@@ -770,6 +770,9 @@ components:
             type: string
           canRetry:
             type: boolean
+            description: >-
+              False when the round ended before the prompt was scored (BE-24: still unscored 60 seconds after
+              roundEndAt).
       examples:
         - payload:
             promptId: prm_3
