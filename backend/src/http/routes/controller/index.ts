@@ -3,11 +3,13 @@ import type { AgentHealthService } from '../../../agents/health.js';
 import type { AuditLogService } from '../../../services/audit-log.js';
 import type { EventCloseService } from '../../../services/event-close.js';
 import type { RoundMonitorService } from '../../../services/round-monitor.js';
+import type { RoundResultService } from '../../../services/round-result.js';
 import type { StartRoundService } from '../../../services/start-round.js';
 import type { WinnersExportService } from '../../../services/winners-export.js';
 import { agentHealthRouter } from './agent-health.js';
 import { eventRouter } from './event.js';
 import { auditLogRouter, roundMonitorRouter } from './monitor.js';
+import { roundResultRouter } from './round-result.js';
 import { startRoundRouter } from './start-round.js';
 import { winnersRouter } from './winners.js';
 
@@ -23,6 +25,8 @@ export interface ControllerRouterDeps {
   events?: EventCloseService | undefined;
   /** API 10 (BE-20). Mounted only when given, like `winners`. */
   rounds?: StartRoundService | undefined;
+  /** API 12 (BE-24). Mounted only when given, like `winners`. */
+  results?: RoundResultService | undefined;
 }
 
 /**
@@ -38,5 +42,6 @@ export function controllerRouter(deps: ControllerRouterDeps): Router {
   if (deps.audit) router.use(auditLogRouter(deps.audit));
   if (deps.events) router.use(eventRouter(deps.events));
   if (deps.rounds) router.use(startRoundRouter(deps.rounds, deps.events));
+  if (deps.results) router.use(roundResultRouter(deps.results));
   return router;
 }

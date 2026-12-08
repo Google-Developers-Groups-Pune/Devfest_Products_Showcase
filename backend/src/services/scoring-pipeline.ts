@@ -72,9 +72,10 @@ export interface ScoringStore {
   /**
    * One transaction: skips if a score already exists for this prompt (a score never changes),
    * otherwise stores it, moves the prompt SCORING to SCORED, and on 100 moves the player
-   * PLAYING to LOCKED_100.
+   * PLAYING to LOCKED_100. Returns undefined, storing nothing, if the prompt is no longer
+   * SCORING: the round end marked it FAILED (BE-24).
    */
-  commitScore(prompt: QueuedPrompt, result: GuardResult, committedAt: Date): Promise<CommittedScore>;
+  commitScore(prompt: QueuedPrompt, result: GuardResult, committedAt: Date): Promise<CommittedScore | undefined>;
   /** The stored score of a SCORED prompt, for recovery. `committed` and `unlocked` are false. */
   loadScore(prompt: QueuedPrompt): Promise<CommittedScore | undefined>;
   /** Only display-safe reactions are passed in. */

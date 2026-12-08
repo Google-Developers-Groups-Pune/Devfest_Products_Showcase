@@ -71,6 +71,8 @@ export interface StartRoundDeps {
   timerSync: Pick<TimerSyncService, 'start' | 'stop'>;
   clock: Clock;
   logger: Logger;
+  /** Called once the round has ended and `round:ended` is sent: BE-24 settles the result. Must not throw. */
+  onRoundEnded?: (round: TimedRound) => void;
 }
 
 /** API 10 response. */
@@ -178,7 +180,7 @@ export class StartRoundService {
 
   /**
    * Called by the timer at `roundEndAt`. Moves the session to RESULT_PENDING and tells
-   * everyone. Safe to call twice. BE-24 adds the result calculation after this.
+   * everyone, then hands over to the result (BE-24). Safe to call twice.
    */
   private async endRound(round: TimedRound): Promise<void> {
     this.deps.timerSync.stop(round.roundId);
@@ -193,5 +195,6 @@ export class StartRoundService {
       at: clock.now().toISOString(),
     });
     this.deps.logger.info({ sessionId: round.sessionId, roundId: round.roundId }, 'Round ended');
+    this.deps.onRoundEnded?.(round);
   }
 }

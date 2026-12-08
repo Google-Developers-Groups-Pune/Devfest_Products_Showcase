@@ -5,6 +5,7 @@ import type { AgentHealthService } from './agents/health.js';
 import type { AuditLogService } from './services/audit-log.js';
 import type { EventCloseService } from './services/event-close.js';
 import type { RoundMonitorService } from './services/round-monitor.js';
+import type { RoundResultService } from './services/round-result.js';
 import type { StartRoundService } from './services/start-round.js';
 import type { WinnersExportService } from './services/winners-export.js';
 import type { Clock } from './core/clock.js';
@@ -33,6 +34,8 @@ export interface AppDeps {
   events?: EventCloseService;
   /** Start round and the round timer, API 10 (BE-20). Optional until the server connects to Firestore. */
   rounds?: StartRoundService;
+  /** Round result, API 12 (BE-24). Optional until the server connects to Firestore. */
+  results?: RoundResultService;
   /** Prompt intake, API 24 (BE-21). Optional until the server connects to Firestore and BE-05 lands. */
   prompts?: Omit<PromptsRouterDeps, 'clock'>;
 }
@@ -66,6 +69,7 @@ export function createApp(deps: AppDeps): Express {
       audit: deps.audit,
       events: deps.events,
       rounds: deps.rounds,
+      results: deps.results,
     }),
   );
   app.use('/api/player', playerRouter({ prompts: deps.prompts && { ...deps.prompts, clock: deps.clock } }));

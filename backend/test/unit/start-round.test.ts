@@ -78,6 +78,7 @@ let agentsUp: boolean;
 let signFails: boolean;
 let timerSync: { start: Mock<(round: TimedRound) => void>; stop: Mock<(roundId: string) => void> };
 let services: StartRoundService[];
+let endedRounds: TimedRound[];
 
 function service(): StartRoundService {
   const emit = {
@@ -98,6 +99,10 @@ function service(): StartRoundService {
     timerSync,
     clock,
     logger: pino({ level: 'silent' }),
+    onRoundEnded: (round) => {
+      log.push('onRoundEnded');
+      endedRounds.push(round);
+    },
   });
   services.push(s);
   return s;
@@ -122,6 +127,7 @@ beforeEach(() => {
   signFails = false;
   timerSync = { start: vi.fn<(round: TimedRound) => void>(), stop: vi.fn<(roundId: string) => void>() };
   services = [];
+  endedRounds = [];
 });
 
 afterEach(() => {
@@ -265,6 +271,14 @@ describe('round end', () => {
     await service().recoverTimers();
     await vi.advanceTimersByTimeAsync(0);
     expect(store.phase).toBe('RESULT_PENDING');
+  });
+
+  it('hands over to the result (BE-24) after round:ended, once', async () => {
+    await service().start('ses_1');
+    log.length = 0;
+    await advance(90_000);
+    expect(log).toEqual(['commitEnd', 'emit round:ended', 'emit phase:changed', 'onRoundEnded']);
+    expect(endedRounds).toEqual([{ sessionId: 'ses_1', roundId: 'rnd_1', roundEndAt: new Date('2026-12-05T10:01:30.000Z') }]);
   });
 
   it('does not emit twice if the round has already ended', async () => {

@@ -62,7 +62,12 @@ async function seed() {
     return { ...player, roundId: result.roundId, promptId: result.receipt.promptId };
   };
   const store = firestoreScoringStore(repos, session.eventId);
-  return { ...seeded, clock, store, submit };
+  /** Moves a fresh prompt to SCORING, the only status a score can be committed in. */
+  const toScoring = async (p: QueuedPrompt) => {
+    for (const event of ['START_FILTER', 'FILTER_APPROVED', 'START_SCORING'] as const) await store.transition(p, event);
+    return p;
+  };
+  return { ...seeded, clock, store, submit, toScoring };
 }
 
 describeWithEmulator('firestoreScoringStore (emulator)', { timeout: 60_000 }, () => {
@@ -90,22 +95,30 @@ describeWithEmulator('firestoreScoringStore (emulator)', { timeout: 60_000 }, ()
   });
 
   it('concurrent commits of the same prompt store exactly one score', async () => {
-    const { store, submit } = await seed();
-    const p = await submit(1, 'race');
+    const { store, submit, toScoring } = await seed();
+    const p = await toScoring(await submit(1, 'race'));
     const results = await Promise.all([60, 70, 80, 90].map((s) => store.commitScore(p, guardResult(s), START)));
-    expect(results.filter((r) => r.committed)).toHaveLength(1);
-    expect(new Set(results.map((r) => r.score)).size).toBe(1);
+    expect(results.filter((r) => r?.committed)).toHaveLength(1);
+    expect(new Set(results.map((r) => r?.score)).size).toBe(1);
   });
 
   it('100 locks the player once and lists every unlocked label in slot order', async () => {
-    const { store, submit, repos, session } = await seed();
-    const a = await submit(3, 'a');
-    const b = await submit(1, 'b');
-    const c = await submit(1, 'c');
+    const { store, submit, repos, session, toScoring } = await seed();
+    const a = await toScoring(await submit(3, 'a'));
+    const b = await toScoring(await submit(1, 'b'));
+    const c = await toScoring(await submit(1, 'c'));
     expect(await store.commitScore(a, guardResult(100), START)).toMatchObject({ unlocked: true, unlockedLabels: ['P3'] });
     expect(await store.commitScore(b, guardResult(100), START)).toMatchObject({ unlocked: true, unlockedLabels: ['P1', 'P3'] });
     expect(await store.commitScore(c, guardResult(100), START)).toMatchObject({ unlocked: false, bestScore: 100 });
     expect((await repos.players(session).get('ply_1'))?.state).toBe('LOCKED_100');
+  });
+
+  it('never commits a score for a prompt that is no longer SCORING (failed at round end)', async () => {
+    const { store, submit, repos, round, toScoring } = await seed();
+    const p = await toScoring(await submit(1, 'late'));
+    await store.transition(p, 'FAIL');
+    expect(await store.commitScore(p, guardResult(100), START)).toBeUndefined();
+    expect(await repos.scores(round).get(p.promptId)).toBeUndefined();
   });
 
   it('refuses a move the prompt machine does not allow', async () => {
