@@ -144,10 +144,16 @@ export interface PromptDoc {
 /** .../scores/{promptId}. PRD: Score. Never edited after commit. */
 export interface ScoreDoc {
   promptId: string;
+  /** Whose prompt it was, so a player's best score is one query (BE-22). */
+  playerId: string;
   score: number;
   feedback: string;
   rubricVersion: string;
+  /** Guard system instruction version, such as `guard-v1` (BE-17). */
+  promptVersion: string;
   model: string;
+  /** The version the model reported, if any (BE-17). */
+  modelVersion: string | null;
   committedAt: Timestamp;
 }
 
