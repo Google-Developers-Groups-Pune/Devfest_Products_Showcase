@@ -1,6 +1,8 @@
 import { pino } from 'pino';
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { createFakeAgents } from '../../src/agents/fakes/index.js';
+import { AgentHealthService } from '../../src/agents/health.js';
 import { createApp } from '../../src/app.js';
 import { FakeClock } from '../../src/core/clock.js';
 import { createTestAuth } from '../fixtures/auth.js';
@@ -11,7 +13,13 @@ async function setup() {
   const clock = new FakeClock('2026-12-05T08:00:00.000Z');
   const auth = createTestAuth(clock);
   await auth.controllers.add('ctl_1', 'controller', PASSWORD);
-  const app = createApp({ clock, logger: pino({ level: 'silent' }), corsOrigins: [], controllerAuth: auth.controllerAuth });
+  const app = createApp({
+    clock,
+    logger: pino({ level: 'silent' }),
+    corsOrigins: [],
+    controllerAuth: auth.controllerAuth,
+    agentHealth: new AgentHealthService(createFakeAgents(), clock),
+  });
   const login = (password = PASSWORD, username = 'controller') =>
     request(app).post('/api/controller/auth/login').send({ username, password });
   return { app, auth, clock, login };
@@ -113,6 +121,7 @@ describe('QE check: every Controller route needs a Controller token', () => {
   // Today's routes plus examples of later ones (BE-08 onwards). Unknown paths are 401 too.
   const routes: Array<['get' | 'post' | 'patch', string]> = [
     ['get', '/api/controller/auth/me'],
+    ['get', '/api/controller/health/agents'],
     ['post', '/api/controller/auth/logout'],
     ['post', '/api/controller/sessions'],
     ['get', '/api/controller/sessions/active'],

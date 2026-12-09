@@ -32,8 +32,15 @@ export interface ControllerAuthHooks {
 const invalidCredentials = () => new AppError(401, 'INVALID_CREDENTIALS', 'Wrong username or password.');
 const unauthenticated = () => new AppError(401, 'UNAUTHENTICATED', 'Please sign in again.');
 
+/** What the HTTP layer needs from Controller auth. Tests of other routes can stub it. */
+export interface ControllerAuth {
+  login(username: string, password: string): Promise<LoginResult>;
+  authenticate(token: string): Promise<SignedInController>;
+  logout(controller: SignedInController): Promise<void>;
+}
+
 /** The one Controller account: login, logout and token checks (BE-05). */
-export class ControllerAuthService {
+export class ControllerAuthService implements ControllerAuth {
   constructor(
     private readonly store: ControllerAuthStore,
     private readonly tokens: TokenService,

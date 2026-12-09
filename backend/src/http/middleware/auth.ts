@@ -1,6 +1,6 @@
 import type { Request, RequestHandler } from 'express';
 import type { JoinClaims, PlayerClaims } from '../../auth/tokens.js';
-import type { ControllerAuthService, SignedInController } from '../../services/controller-auth.js';
+import type { ControllerAuth, SignedInController } from '../../services/controller-auth.js';
 import type { PlayerAuthService } from '../../services/player-auth.js';
 
 /** The token from `Authorization: Bearer <token>`, or '' if there is none. */
@@ -17,7 +17,7 @@ export interface AuthLocals {
   join?: JoinClaims;
 }
 
-export function requireController(auth: ControllerAuthService): RequestHandler {
+export function requireController(auth: ControllerAuth): RequestHandler {
   return async (req, res, next) => {
     (res.locals as AuthLocals).controller = await auth.authenticate(bearerToken(req));
     next();

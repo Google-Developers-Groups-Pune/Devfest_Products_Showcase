@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { AppError } from '../../../core/errors.js';
-import type { ControllerAuthService } from '../../../services/controller-auth.js';
+import type { ControllerAuth } from '../../../services/controller-auth.js';
 import { requireController, type AuthLocals } from '../../middleware/auth.js';
 
 const LoginBody = z.object({
@@ -14,7 +14,7 @@ const LoginBody = z.object({
 export const LOGIN_ATTEMPTS_PER_MINUTE = 5;
 
 /** APIs 1–3: POST /auth/login, POST /auth/logout, GET /auth/me. */
-export function controllerAuthRouter(auth: ControllerAuthService): Router {
+export function controllerAuthRouter(auth: ControllerAuth): Router {
   const router = Router();
 
   const loginLimit = rateLimit({

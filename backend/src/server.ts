@@ -1,4 +1,6 @@
 import { createServer } from 'node:http';
+import { createFakeAgents } from './agents/fakes/index.js';
+import { AgentHealthService } from './agents/health.js';
 import { createApp } from './app.js';
 import { TokenService } from './auth/tokens.js';
 import { corsOrigins, loadEnv } from './config/env.js';
@@ -31,7 +33,12 @@ const controllerAuth = new ControllerAuthService(firestoreControllerAuthStore(re
 });
 const playerAuth = new PlayerAuthService(firestorePlayerAuthStore(repos), tokens);
 
-const app = createApp({ clock: systemClock, logger, corsOrigins: origins, controllerAuth });
+// The real Gemini agents need the GCP environment (BE-38), which is on hold. Until then the
+// server runs on the deterministic fakes (BE-14).
+const agents = createFakeAgents();
+const agentHealth = new AgentHealthService(agents, systemClock);
+
+const app = createApp({ clock: systemClock, logger, corsOrigins: origins, agentHealth, controllerAuth });
 const httpServer = createServer(app);
 
 const authenticator: SocketAuthenticator = {

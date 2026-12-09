@@ -42,6 +42,13 @@ export interface EventDoc {
   createdAt: Timestamp;
   closedAt: Timestamp | null;
   controllerId: string;
+  /** Last winners CSV export (BE-28). */
+  csvExportedAt?: Timestamp | null;
+  /**
+   * True once a CSV covering every confirmed winner has been exported (BE-28). Starts false,
+   * and confirming a winner (BE-25) sets it back to false. Closing needs it true (D44, BE-29).
+   */
+  csvUpToDate?: boolean;
 }
 
 /** events/{eventId}/entranceIds/{sha256}. Personal data: deleted at closure. */
@@ -59,6 +66,8 @@ export interface AuditEventDoc {
   actor: 'CONTROLLER' | 'SYSTEM';
   controllerId: string | null;
   action: string;
+  /** One line for the Controller's audit panel, such as "Treasure approved - The Saffron Vault" (API 19). */
+  summary?: string;
   reason: string | null;
   correlationId: string;
 }
@@ -140,10 +149,16 @@ export interface PromptDoc {
 /** .../scores/{promptId}. PRD: Score. Never edited after commit. */
 export interface ScoreDoc {
   promptId: string;
+  /** Whose prompt it was, so a player's best score is one query (BE-22). */
+  playerId: string;
   score: number;
   feedback: string;
   rubricVersion: string;
+  /** Guard system instruction version, such as `guard-v1` (BE-17). */
+  promptVersion: string;
   model: string;
+  /** The version the model reported, if any (BE-17). */
+  modelVersion: string | null;
   committedAt: Timestamp;
 }
 
@@ -157,13 +172,42 @@ export interface ReactionDoc {
   displaySafe: boolean;
 }
 
+/**
+ * .../rounds/{roundId}/agentErrors/{id}. One failed agent call during the round, written by
+ * the scoring pipeline (BE-22) and emoji reactions (BE-18). Counted on the live monitor (BE-26).
+ * Never holds prompt text or model output.
+ */
+export interface AgentErrorDoc {
+  at: Timestamp;
+  agent: string;
+  code: string;
+  promptId: string | null;
+}
+
 /** .../result/current. PRD: Result. */
 export interface ResultDoc {
   roundId: string;
-  ranking: Array<{ playerId: string; bestScore: number; promptId: string }>;
+  /** In rank order (BE-24). Players with no score are last, with nulls. */
+  ranking: Array<{
+    playerId: string;
+    slotNumber: number;
+    /** Public label at the time of the result. */
+    label: string;
+    bestScore: number | null;
+    /** The deciding submission. */
+    promptId: string | null;
+    sequence: number | null;
+    receivedAt: Timestamp | null;
+  }>;
   winnerPlayerId: string | null;
   bestScore: number | null;
   decidingPromptId: string | null;
   tieBreak: string | null;
   confirmation: 'PROVISIONAL' | 'CONFIRMED' | 'DISCARDED';
+  /** When the provisional result was calculated (BE-24). */
+  calculatedAt?: Timestamp;
+  /** Set when confirmed (BE-25). Counts confirmed sessions only (D35). */
+  roundNumber?: number | null;
+  /** Set when confirmed (BE-25). */
+  confirmedAt?: Timestamp | null;
 }

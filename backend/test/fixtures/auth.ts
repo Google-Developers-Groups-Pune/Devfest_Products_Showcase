@@ -3,7 +3,7 @@ import { TokenService } from '../../src/auth/tokens.js';
 import type { Clock } from '../../src/core/clock.js';
 import type { ControllerDoc, PlayerDoc, SessionDoc } from '../../src/data/types.js';
 import type { ControllerAuthStore, PlayerAuthStore } from '../../src/services/auth-stores.js';
-import { ControllerAuthService } from '../../src/services/controller-auth.js';
+import { ControllerAuthService, type ControllerAuth } from '../../src/services/controller-auth.js';
 import { PlayerAuthService } from '../../src/services/player-auth.js';
 
 /** Test-only signing secret. Never used outside tests. */
@@ -77,5 +77,24 @@ export function createTestAuth(clock: Clock) {
     hookCalls: calls,
     controllerAuth: new ControllerAuthService(controllers, tokens, hooks),
     playerAuth: new PlayerAuthService(players, tokens),
+  };
+}
+
+/**
+ * For tests of other Controller routes (BE-20, BE-26, BE-28, BE-29 and so on), which do not
+ * test sign-in: every request counts as the signed-in Controller. The real token check is
+ * tested in controller-auth.test.ts.
+ */
+export function signedInControllerAuth(): ControllerAuth {
+  const controller = {
+    controllerId: 'ctl_test',
+    username: 'controller',
+    tokenId: 'test-token',
+    expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+  };
+  return {
+    login: () => Promise.reject(new Error('not used in this test')),
+    authenticate: () => Promise.resolve(controller),
+    logout: () => Promise.resolve(),
   };
 }

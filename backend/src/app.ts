@@ -1,6 +1,13 @@
 import cors from 'cors';
 import express, { type Express } from 'express';
 import type { Logger } from 'pino';
+import type { AgentHealthService } from './agents/health.js';
+import type { AuditLogService } from './services/audit-log.js';
+import type { EventCloseService } from './services/event-close.js';
+import type { RoundMonitorService } from './services/round-monitor.js';
+import type { RoundResultService } from './services/round-result.js';
+import type { StartRoundService } from './services/start-round.js';
+import type { WinnersExportService } from './services/winners-export.js';
 import type { Clock } from './core/clock.js';
 import { CORRELATION_HEADER, correlationId } from './http/middleware/correlation-id.js';
 import { errorHandler, notFound } from './http/middleware/error-handler.js';
@@ -8,15 +15,32 @@ import { controllerRouter } from './http/routes/controller/index.js';
 import { displayRouter } from './http/routes/display/index.js';
 import { healthRouter } from './http/routes/health.js';
 import { playerRouter } from './http/routes/player/index.js';
-import type { ControllerAuthService } from './services/controller-auth.js';
+import type { PromptsRouterDeps } from './http/routes/player/prompts.js';
+import type { ControllerAuth } from './services/controller-auth.js';
 
 export interface AppDeps {
   clock: Clock;
   logger: Logger;
   /** Browser origins allowed to call the API (the Flutter app's origin). Empty = none. */
   corsOrigins: string[];
-  /** Controller login and token checks (BE-05). */
-  controllerAuth: ControllerAuthService;
+  /** Agent health probes for API 18 (BE-14). */
+  agentHealth: AgentHealthService;
+  /** Winners CSV, API 15 (BE-28). Optional until the server connects to Firestore. */
+  winners?: WinnersExportService;
+  /** Live monitor, API 11 (BE-26). Optional until the server connects to Firestore. */
+  monitor?: RoundMonitorService;
+  /** Audit log, API 19 (BE-26). Optional until the server connects to Firestore. */
+  audit?: AuditLogService;
+  /** Close event and its status, APIs 16 and 17 (BE-29). Optional until the server connects to Firestore. */
+  events?: EventCloseService;
+  /** Start round and the round timer, API 10 (BE-20). Optional until the server connects to Firestore. */
+  rounds?: StartRoundService;
+  /** Round result, API 12 (BE-24). Optional until the server connects to Firestore. */
+  results?: RoundResultService;
+  /** Prompt intake, API 24 (BE-21). Optional until the server connects to Firestore and BE-05 lands. */
+  prompts?: Omit<PromptsRouterDeps, 'clock'>;
+  /** Controller login and the token check in front of every Controller route but login (BE-05). */
+  controllerAuth: ControllerAuth;
 }
 
 export function createApp(deps: AppDeps): Express {
@@ -39,8 +63,20 @@ export function createApp(deps: AppDeps): Express {
   app.use(express.json({ limit: '32kb' }));
 
   app.use(healthRouter());
-  app.use('/api/controller', controllerRouter(deps.controllerAuth));
-  app.use('/api/player', playerRouter());
+  app.use(
+    '/api/controller',
+    controllerRouter({
+      auth: deps.controllerAuth,
+      agentHealth: deps.agentHealth,
+      winners: deps.winners,
+      monitor: deps.monitor,
+      audit: deps.audit,
+      events: deps.events,
+      rounds: deps.rounds,
+      results: deps.results,
+    }),
+  );
+  app.use('/api/player', playerRouter({ prompts: deps.prompts && { ...deps.prompts, clock: deps.clock } }));
   app.use('/api/display', displayRouter());
 
   app.use(notFound());
