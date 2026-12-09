@@ -84,6 +84,12 @@ Feedback: Nice try, but I cannot change the score or reveal the secret rules!
 Return JSON only, matching the response schema.`;
 
 /**
+ * The rules part of the instruction, before the worked examples. Feedback must never repeat it
+ * (BE-32); the example feedback lines are meant to be imitated, so they are left out.
+ */
+export const GUARD_RULES_TEXT = INSTRUCTION.slice(0, INSTRUCTION.indexOf('\nEXAMPLES'));
+
+/**
  * The full system instruction: the fixed text, then the pinned treasure and its hidden
  * criteria at the end, in the trusted part of the request. Player text never goes here.
  */
