@@ -1,5 +1,5 @@
 import cors from 'cors';
-import express, { type Express } from 'express';
+import express, { type Express, type RequestHandler } from 'express';
 import type { Logger } from 'pino';
 import type { AgentHealthService } from './agents/health.js';
 import type { AuditLogService } from './services/audit-log.js';
@@ -48,6 +48,8 @@ export interface AppDeps {
   prompts?: Omit<PromptsRouterDeps, 'clock'>;
   /** Join code check, API 20 (BE-10). */
   join?: JoinService;
+  /** BE-05 join token check for API 21 (BE-11). With `join`, mounts `POST /api/player/join`. */
+  requireJoinToken?: RequestHandler;
   /** Controller login and the token check in front of every Controller route but login (BE-05). */
   controllerAuth: ControllerAuth;
 }
@@ -87,7 +89,7 @@ export function createApp(deps: AppDeps): Express {
       sessions: deps.sessions,
     }),
   );
-  app.use('/api/player', playerRouter({ prompts: deps.prompts && { ...deps.prompts, clock: deps.clock }, join: deps.join }));
+  app.use('/api/player', playerRouter({ prompts: deps.prompts && { ...deps.prompts, clock: deps.clock }, join: deps.join, requireJoinToken: deps.requireJoinToken }));
   app.use('/api/display', displayRouter());
 
   app.use(notFound());

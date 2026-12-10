@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import type { JoinService } from '../../../services/join.js';
 import { joinRouter } from './join.js';
 import { promptsRouter, type PromptsRouterDeps } from './prompts.js';
@@ -8,6 +8,8 @@ export interface PlayerRouterDeps {
   prompts?: PromptsRouterDeps | undefined;
   /** API 20 (BE-10). Mounted only when given. */
   join?: JoinService | undefined;
+  /** BE-05 `requireJoinToken`. With `join`, mounts API 21 (BE-11). */
+  requireJoinToken?: RequestHandler | undefined;
 }
 
 /**
@@ -16,7 +18,7 @@ export interface PlayerRouterDeps {
  */
 export function playerRouter(deps: PlayerRouterDeps = {}): Router {
   const router = Router();
-  if (deps.join) router.use(joinRouter(deps.join));
+  if (deps.join) router.use(joinRouter(deps.join, deps.requireJoinToken));
   if (deps.prompts) router.use(promptsRouter(deps.prompts));
   return router;
 }
