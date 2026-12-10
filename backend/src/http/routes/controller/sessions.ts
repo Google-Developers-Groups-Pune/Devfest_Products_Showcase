@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { AppError } from '../../../core/errors.js';
 import { CAPACITIES, DEFAULT_ROUND_DURATION_SECONDS } from '../../../domain/sessions/join-codes.js';
@@ -11,7 +11,13 @@ const OpenSessionBody = z.object({
   roundDurationSeconds: z.number().int().positive().default(DEFAULT_ROUND_DURATION_SECONDS),
 });
 
-/** API 4 · POST /sessions and API 5 · GET /sessions/active (BE-08). Behind requireController. */
+// Positive whole seconds, with no maximum (API 6).
+const ChangeDurationBody = z.object({ roundDurationSeconds: z.number().int().positive() });
+
+/**
+ * API 4 · POST /sessions and API 5 · GET /sessions/active (BE-08), and
+ * API 6 · PATCH /sessions/:id/duration (BE-09). Behind requireController.
+ */
 export function sessionsRouter(sessions: SessionService): Router {
   const router = Router();
 
@@ -23,6 +29,16 @@ export function sessionsRouter(sessions: SessionService): Router {
     const controllerId = (res.locals as AuthLocals).controller?.controllerId;
     if (!controllerId) throw new AppError(401, 'UNAUTHENTICATED', 'Please sign in again.');
     res.status(201).json(await sessions.open(body.data, controllerId));
+  });
+
+  router.patch('/sessions/:id/duration', async (req: Request<{ id: string }>, res) => {
+    const body = ChangeDurationBody.safeParse(req.body ?? {});
+    if (!body.success) {
+      throw new AppError(422, 'VALIDATION_FAILED', 'The round length must be a positive whole number of seconds.');
+    }
+    const controllerId = (res.locals as AuthLocals).controller?.controllerId;
+    if (!controllerId) throw new AppError(401, 'UNAUTHENTICATED', 'Please sign in again.');
+    res.json(await sessions.changeDuration(req.params.id, body.data.roundDurationSeconds, controllerId));
   });
 
   router.get('/sessions/active', async (_req, res) => {
