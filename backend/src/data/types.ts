@@ -49,6 +49,8 @@ export interface EventDoc {
    * and confirming a winner (BE-25) sets it back to false. Closing needs it true (D44, BE-29).
    */
   csvUpToDate?: boolean;
+  /** Settings of the last session opened, to prefill the Setup screen (BE-08, API 5). */
+  lastSettings?: { capacity: number; roundDurationSeconds: number } | null;
 }
 
 /** events/{eventId}/entranceIds/{sha256}. Personal data: deleted at closure. */
@@ -76,6 +78,8 @@ export interface AuditEventDoc {
 export interface SessionDoc {
   capacity: number;
   phase: SessionPhase;
+  /** Round length chosen when the session opened (BE-08). Changed by BE-09 before the round starts. */
+  roundDurationSeconds?: number;
   createdAt: Timestamp;
   startedAt: Timestamp | null;
   endedAt: Timestamp | null;
@@ -104,6 +108,8 @@ export interface PlayerDoc {
   connection: Connection;
   /** Player tokens are checked against this (BE-05). */
   activeTokenId: string | null;
+  /** Controller name review (BE-11 sets PENDING on join, BE-39 approves). */
+  nameReview?: 'PENDING' | 'APPROVED';
 }
 
 /** .../candidates/{candidateId}. PRD: TreasureCandidate. Exact content shape is owned by BE-16/BE-19. */

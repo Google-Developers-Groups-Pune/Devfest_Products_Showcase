@@ -13,6 +13,8 @@ import type { PlayerConnectionStore, SocketAuthenticator } from './realtime/port
 import { firestoreControllerAuthStore, firestorePlayerAuthStore } from './services/auth-stores.js';
 import { ControllerAuthService } from './services/controller-auth.js';
 import { PlayerAuthService } from './services/player-auth.js';
+import { firestoreSessionStore } from './data/session-store.js';
+import { SessionService } from './services/sessions.js';
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL);
@@ -38,7 +40,18 @@ const playerAuth = new PlayerAuthService(firestorePlayerAuthStore(repos), tokens
 const agents = createFakeAgents();
 const agentHealth = new AgentHealthService(agents, systemClock);
 
-const app = createApp({ clock: systemClock, logger, corsOrigins: origins, agentHealth, controllerAuth });
+// `realtime` is created further down; the emitter is only used on requests, after listen().
+const sessions = new SessionService({
+  store: firestoreSessionStore(repos),
+  clock: systemClock,
+  logger,
+  emit: {
+    toController: (event, payload) => realtime.emit.toController(event, payload),
+    toDisplay: (event, payload) => realtime.emit.toDisplay(event, payload),
+  },
+});
+
+const app = createApp({ clock: systemClock, logger, corsOrigins: origins, agentHealth, controllerAuth, sessions });
 const httpServer = createServer(app);
 
 const authenticator: SocketAuthenticator = {

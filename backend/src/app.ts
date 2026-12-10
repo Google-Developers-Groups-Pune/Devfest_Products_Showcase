@@ -6,6 +6,7 @@ import type { AuditLogService } from './services/audit-log.js';
 import type { EventCloseService } from './services/event-close.js';
 import type { RoundMonitorService } from './services/round-monitor.js';
 import type { RoundResultService } from './services/round-result.js';
+import type { SessionService } from './services/sessions.js';
 import type { StartRoundService } from './services/start-round.js';
 import type { WinnersExportService } from './services/winners-export.js';
 import type { Clock } from './core/clock.js';
@@ -37,6 +38,8 @@ export interface AppDeps {
   rounds?: StartRoundService;
   /** Round result, API 12 (BE-24). Optional until the server connects to Firestore. */
   results?: RoundResultService;
+  /** Open session and dashboard hydrate, APIs 4 and 5 (BE-08). */
+  sessions?: SessionService;
   /** Prompt intake, API 24 (BE-21). Optional until the server connects to Firestore and BE-05 lands. */
   prompts?: Omit<PromptsRouterDeps, 'clock'>;
   /** Controller login and the token check in front of every Controller route but login (BE-05). */
@@ -74,6 +77,7 @@ export function createApp(deps: AppDeps): Express {
       events: deps.events,
       rounds: deps.rounds,
       results: deps.results,
+      sessions: deps.sessions,
     }),
   );
   app.use('/api/player', playerRouter({ prompts: deps.prompts && { ...deps.prompts, clock: deps.clock } }));
