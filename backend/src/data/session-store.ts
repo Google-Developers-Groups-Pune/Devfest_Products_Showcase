@@ -1,14 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { Timestamp } from 'firebase-admin/firestore';
+import { Timestamp, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
 import { AppError } from '../core/errors.js';
-import { generateJoinCodes, shapeForSlot } from '../domain/sessions/join-codes.js';
+import { DEFAULT_ROUND_DURATION_SECONDS, generateJoinCodes, shapeForSlot } from '../domain/sessions/join-codes.js';
 import { sessionMachine } from '../domain/state-machines/index.js';
 import {
+  ABANDON_PHASES,
   DURATION_CHANGE_PHASES,
+  SESSION_CLOSED_SUMMARY,
   durationChangedSummary,
   sessionOpenedSummary,
   type ControllerSlotView,
   type DashboardView,
+  type OpenedSession,
   type SessionStore,
   type SlotState,
 } from '../services/sessions.js';
@@ -19,7 +22,7 @@ import type { EventDoc, PlayerDoc, RoundDoc, SessionDoc, SlotDoc } from './types
 /** The repositories this store uses. A narrow type, so tests can see what it touches. */
 export type SessionStoreRepos = Pick<
   Repositories,
-  'db' | 'eventStatus' | 'events' | 'sessions' | 'slots' | 'players' | 'rounds' | 'scores' | 'result' | 'auditEvents'
+  'db' | 'eventStatus' | 'events' | 'sessions' | 'slots' | 'players' | 'rounds' | 'scores' | 'result' | 'auditEvents' | 'entranceIds'
 >;
 
 /** A session that has ended. A new one may open after it (D34 for DISCARDED). */
@@ -42,8 +45,112 @@ function slotState(player: PlayerDoc | undefined): SlotState {
   return player.state;
 }
 
+interface NewSessionAudit {
+  controllerId: string;
+  correlationId: string;
+  at: Date;
+}
+
+/** The view of a session that was just opened (APIs 4 and 29). */
+function openedView(
+  sessionId: string,
+  settings: { capacity: number; roundDurationSeconds: number },
+  codes: string[],
+  at: Date,
+): OpenedSession {
+  return {
+    session: {
+      id: sessionId,
+      phase: 'JOINING',
+      capacity: settings.capacity,
+      roundDurationSeconds: settings.roundDurationSeconds,
+      joinedCount: 0,
+      createdAt: at.toISOString(),
+    },
+    slots: codes.map((code, index) => ({
+      slotNumber: index + 1,
+      code,
+      shape: shapeForSlot(index + 1),
+      slotState: 'UNJOINED',
+      player: null,
+    })),
+  };
+}
+
 /** Firestore-backed `SessionStore` (BE-08). Finds the current event day itself. */
 export function firestoreSessionStore(repos: SessionStoreRepos): SessionStore {
+  /** Writes a new JOINING session, its slots and the "Session opened" audit line (BE-08, BE-36). */
+  function writeNewSession(
+    tx: Transaction,
+    ref: SessionRef,
+    settings: { capacity: number; roundDurationSeconds: number },
+    codes: string[],
+    command: NewSessionAudit,
+  ): void {
+    const at = Timestamp.fromDate(command.at);
+    tx.create(repos.sessions(ref.eventId).ref(ref.sessionId), {
+      capacity: settings.capacity,
+      phase: sessionMachine.transition('SETUP', 'OPEN_SESSION'),
+      roundDurationSeconds: settings.roundDurationSeconds,
+      createdAt: at,
+      startedAt: null,
+      endedAt: null,
+      controllerId: command.controllerId,
+    });
+    codes.forEach((code, index) => {
+      const slotNumber = index + 1;
+      tx.create(repos.slots(ref).ref(slotNumber), { slotNumber, code, shape: shapeForSlot(slotNumber), claimed: false, playerId: null });
+    });
+    tx.create(repos.auditEvents(ref.eventId).collection.doc(), {
+      at,
+      actor: 'CONTROLLER',
+      controllerId: command.controllerId,
+      action: 'SESSION_OPENED',
+      summary: sessionOpenedSummary(settings),
+      reason: null,
+      correlationId: command.correlationId,
+    });
+  }
+
+  /** A session as it is now, in the API 4 shape. For a repeated Next group call. */
+  async function sessionView(eventId: string, sessionId: string): Promise<OpenedSession> {
+    const doc = await repos.sessions(eventId).get(sessionId);
+    if (!doc) throw new AppError(404, 'NOT_FOUND', 'Session not found.');
+    const { session, slots } = await activeSession(repos, eventId, sessionId, doc, 0);
+    return { session: { ...session, createdAt: doc.createdAt.toDate().toISOString() }, slots };
+  }
+
+  /** The current event day: the newest OPEN one. */
+  async function currentEventId(): Promise<string | undefined> {
+    const events = await repos.events.list();
+    return latest(events.filter(({ data }) => data.status === 'OPEN'))?.id;
+  }
+
+  /** Closes a session inside `tx`: phase CLOSED, end time, tokens revoked, audit line. Reads first. */
+  function writeClose(
+    tx: Transaction,
+    ref: SessionRef,
+    phase: SessionPhase,
+    players: Array<{ ref: DocumentReference }>,
+    command: { controllerId: string; correlationId: string; at: Date; reason: string | null },
+    extra: Partial<SessionDoc> = {},
+  ): void {
+    const at = Timestamp.fromDate(command.at);
+    const event = ABANDON_PHASES.includes(phase) ? 'ABANDON_SESSION' : 'CLOSE_SESSION';
+    tx.update(repos.sessions(ref.eventId).ref(ref.sessionId), { phase: sessionMachine.transition(phase, event), endedAt: at, ...extra });
+    // Player tokens stop working (BE-05 also refuses any token of a CLOSED session).
+    for (const player of players) tx.update(player.ref, { activeTokenId: null });
+    tx.create(repos.auditEvents(ref.eventId).collection.doc(), {
+      at,
+      actor: 'CONTROLLER',
+      controllerId: command.controllerId,
+      action: 'SESSION_CLOSED',
+      summary: SESSION_CLOSED_SUMMARY,
+      reason: command.reason,
+      correlationId: command.correlationId,
+    });
+  }
+
   return {
     async eventStatus() {
       return (await repos.eventStatus.get())?.status;
@@ -79,59 +186,14 @@ export function firestoreSessionStore(repos: SessionStoreRepos): SessionStore {
           tx.create(repos.events.ref(id), event);
         }
 
-        const ref: SessionRef = { eventId: id, sessionId };
-        tx.create(repos.sessions(id).ref(sessionId), {
-          capacity: command.capacity,
-          phase: sessionMachine.transition('SETUP', 'OPEN_SESSION'),
-          roundDurationSeconds: command.roundDurationSeconds,
-          createdAt: at,
-          startedAt: null,
-          endedAt: null,
-          controllerId: command.controllerId,
-        });
-        codes.forEach((code, index) => {
-          const slotNumber = index + 1;
-          tx.create(repos.slots(ref).ref(slotNumber), {
-            slotNumber,
-            code,
-            shape: shapeForSlot(slotNumber),
-            claimed: false,
-            playerId: null,
-          });
-        });
-        tx.create(repos.auditEvents(id).collection.doc(), {
-          at,
-          actor: 'CONTROLLER',
-          controllerId: command.controllerId,
-          action: 'SESSION_OPENED',
-          summary: sessionOpenedSummary(settings),
-          reason: null,
-          correlationId: command.correlationId,
-        });
+        writeNewSession(tx, { eventId: id, sessionId }, settings, codes, command);
       });
 
-      return {
-        session: {
-          id: sessionId,
-          phase: 'JOINING',
-          capacity: command.capacity,
-          roundDurationSeconds: command.roundDurationSeconds,
-          joinedCount: 0,
-          createdAt: command.at.toISOString(),
-        },
-        slots: codes.map((code, index) => ({
-          slotNumber: index + 1,
-          code,
-          shape: shapeForSlot(index + 1),
-          slotState: 'UNJOINED',
-          player: null,
-        })),
-      };
+      return openedView(sessionId, settings, codes, command.at);
     },
 
     async changeDuration(command) {
-      const events = await repos.events.list();
-      const eventId = latest(events.filter(({ data }) => data.status === 'OPEN'))?.id;
+      const eventId = await currentEventId();
       if (eventId === undefined) throw new AppError(404, 'NOT_FOUND', 'Session not found.');
       const ref: SessionRef = { eventId, sessionId: command.sessionId };
       const sessionDoc = repos.sessions(eventId).ref(command.sessionId);
@@ -159,6 +221,81 @@ export function firestoreSessionStore(repos: SessionStoreRepos): SessionStore {
         });
       });
       return { session: { id: command.sessionId, roundDurationSeconds: command.roundDurationSeconds } };
+    },
+
+    async closeSession(command) {
+      const eventId = await currentEventId();
+      if (eventId === undefined) throw new AppError(404, 'NOT_FOUND', 'Session not found.');
+      const ref: SessionRef = { eventId, sessionId: command.sessionId };
+
+      await repos.db.runTransaction(async (tx) => {
+        const [session, players] = await Promise.all([
+          tx.get(repos.sessions(eventId).ref(command.sessionId)),
+          tx.get(repos.players(ref).collection),
+        ]);
+        const phase = session.data()?.phase;
+        if (!phase) throw new AppError(404, 'NOT_FOUND', 'Session not found.');
+        const abandon = ABANDON_PHASES.includes(phase);
+        if (!abandon && phase !== 'RESULTS') {
+          throw new AppError(409, 'INVALID_PHASE', 'A session can be closed before its round starts, or after its result is confirmed.');
+        }
+        if (abandon && command.reason === null) {
+          throw new AppError(422, 'REASON_REQUIRED', 'Please give a reason for abandoning this session.');
+        }
+        // Abandoned: free the RESERVED entrance IDs so those people can join a later session.
+        // After RESULTS they are USED and stay used (BE-25).
+        const entrances = abandon && players.docs.length > 0
+          ? await tx.getAll(...players.docs.map((p) => repos.entranceIds(eventId).ref(p.data().entranceId)))
+          : [];
+        for (const entrance of entrances) {
+          if (entrance.exists && entrance.get('sessionId') === command.sessionId && entrance.get('status') === 'RESERVED') {
+            tx.delete(entrance.ref);
+          }
+        }
+        writeClose(tx, ref, phase, players.docs, command);
+      });
+    },
+
+    async nextGroup(command) {
+      const eventId = await currentEventId();
+      if (eventId === undefined) throw new AppError(404, 'NOT_FOUND', 'Session not found.');
+      const ref: SessionRef = { eventId, sessionId: command.sessionId };
+      const codes = generateJoinCodes(5);
+
+      const outcome = await repos.db.runTransaction(async (tx) => {
+        const [session, players] = await Promise.all([
+          tx.get(repos.sessions(eventId).ref(command.sessionId)),
+          tx.get(repos.players(ref).collection),
+        ]);
+        const data = session.data();
+        if (!data) throw new AppError(404, 'NOT_FOUND', 'Session not found.');
+        // A repeated click: return the session this key already opened.
+        if (data.nextGroup?.idempotencyKey === command.idempotencyKey) {
+          return { replayed: true as const, sessionId: data.nextGroup.sessionId };
+        }
+        if (data.phase !== 'RESULTS') {
+          throw new AppError(409, 'INVALID_PHASE', 'Next group is only possible once the result is confirmed.');
+        }
+        const settings = {
+          capacity: data.capacity,
+          roundDurationSeconds: data.roundDurationSeconds ?? DEFAULT_ROUND_DURATION_SECONDS,
+        };
+        const sessionId = `ses_${randomUUID()}`;
+        writeClose(tx, ref, data.phase, players.docs, { ...command, reason: null }, {
+          nextGroup: { idempotencyKey: command.idempotencyKey, sessionId },
+        });
+        writeNewSession(tx, { eventId, sessionId }, settings, codes.slice(0, settings.capacity), command);
+        return { replayed: false as const, sessionId, settings };
+      });
+
+      if (!outcome.replayed) {
+        return {
+          closedSessionId: command.sessionId,
+          replayed: false,
+          ...openedView(outcome.sessionId, outcome.settings, codes.slice(0, outcome.settings.capacity), command.at),
+        };
+      }
+      return { closedSessionId: command.sessionId, replayed: true, ...(await sessionView(eventId, outcome.sessionId)) };
     },
 
     async dashboard() {

@@ -75,6 +75,14 @@ export class RealtimeEmitter {
     target.disconnectSockets(true);
   }
 
+  /**
+   * Disconnects the phones of one session. Send `session:closed` first, so phones keep the
+   * final result until that moment (BE-36, D30). Their tokens no longer work afterwards.
+   */
+  disconnectSession(sessionId: string): void {
+    this.ns.player.in(rooms.session(sessionId)).disconnectSockets(true);
+  }
+
   /** Disconnects every player and display socket. The Controller stays connected. For closing the event day (BE-29). */
   disconnectPlayersAndDisplay(): void {
     this.ns.player.disconnectSockets(true);
