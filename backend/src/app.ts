@@ -16,6 +16,7 @@ import { displayRouter } from './http/routes/display/index.js';
 import { healthRouter } from './http/routes/health.js';
 import { playerRouter } from './http/routes/player/index.js';
 import type { PromptsRouterDeps } from './http/routes/player/prompts.js';
+import type { ControllerAuth } from './services/controller-auth.js';
 
 export interface AppDeps {
   clock: Clock;
@@ -38,13 +39,15 @@ export interface AppDeps {
   results?: RoundResultService;
   /** Prompt intake, API 24 (BE-21). Optional until the server connects to Firestore and BE-05 lands. */
   prompts?: Omit<PromptsRouterDeps, 'clock'>;
+  /** Controller login and the token check in front of every Controller route but login (BE-05). */
+  controllerAuth: ControllerAuth;
 }
 
 export function createApp(deps: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
-  // Lets req.ip use X-Forwarded-For from one proxy hop. Before relying on req.ip
-  // for per-IP rate limits (BE-12), confirm the hop count on Cloud Run (BE-38).
+  // Lets req.ip use X-Forwarded-For from one proxy hop. The login limit (BE-05) and
+  // rejoin limit (BE-12) are per IP: confirm the hop count on Cloud Run (BE-38).
   app.set('trust proxy', 1);
 
   app.use(correlationId());
@@ -63,6 +66,7 @@ export function createApp(deps: AppDeps): Express {
   app.use(
     '/api/controller',
     controllerRouter({
+      auth: deps.controllerAuth,
       agentHealth: deps.agentHealth,
       winners: deps.winners,
       monitor: deps.monitor,

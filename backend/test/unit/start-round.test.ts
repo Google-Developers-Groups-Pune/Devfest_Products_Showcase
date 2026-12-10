@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { createFakeAgents } from '../../src/agents/fakes/index.js';
 import { AgentHealthService } from '../../src/agents/health.js';
 import { createApp } from '../../src/app.js';
+import { signedInControllerAuth } from '../fixtures/auth.js';
 import { FakeClock } from '../../src/core/clock.js';
 import { AppError } from '../../src/core/errors.js';
 import type { SessionPhase } from '../../src/domain/state-machines/index.js';
@@ -296,7 +297,8 @@ describe('POST /api/controller/sessions/:id/start', () => {
   function app(rounds: StartRoundService) {
     vi.useRealTimers();
     return createApp({
-      clock,
+            controllerAuth: signedInControllerAuth(),
+clock,
       logger: pino({ level: 'silent' }),
       corsOrigins: [],
       agentHealth: new AgentHealthService(createFakeAgents(), clock),

@@ -9,6 +9,7 @@ import { AgentHealthService } from '../../src/agents/health.js';
 import { createApp, type AppDeps } from '../../src/app.js';
 import { FakeClock } from '../../src/core/clock.js';
 import { AppError } from '../../src/core/errors.js';
+import { createTestAuth } from '../fixtures/auth.js';
 
 /**
  * BE-32 authorisation matrix, driven by openapi.yaml: every operation that needs a token is
@@ -19,20 +20,10 @@ import { AppError } from '../../src/core/errors.js';
  *   NOT_MOUNTED 404 from the app (not built yet, or not wired), or
  *   OPEN        the handler ran without a valid token.
  *
- * Until BE-05 (Controller auth, Asmita) is merged, the Controller routes have no token check.
- * They are listed in OPEN_UNTIL_BE05, and this test fails if a route is open and not listed, or
- * listed and no longer open, so the list can only shrink. It must be empty before the event.
+ * BE-05 (Controller auth) is merged, so no secured route may be open. The list below must stay
+ * empty: the test fails if any route is open without a valid token.
  */
-const OPEN_UNTIL_BE05: readonly string[] = [
-  'GET /api/controller/rounds/{id}/monitor',
-  'GET /api/controller/rounds/{id}/result',
-  'GET /api/controller/winners/export',
-  'POST /api/controller/event/close',
-  'GET /api/controller/event/status',
-  'GET /api/controller/health/agents',
-  'GET /api/controller/audit-logs',
-  'POST /api/controller/sessions/{id}/start',
-];
+const OPEN_ROUTES: readonly string[] = [];
 
 interface Operation {
   method: string;
@@ -73,6 +64,7 @@ function app() {
     clock,
     logger: pino({ level: 'silent' }),
     corsOrigins: [],
+    controllerAuth: createTestAuth(clock).controllerAuth,
     agentHealth: new AgentHealthService(createFakeAgents(), clock),
     winners: reached(),
     monitor: reached(),
@@ -105,18 +97,18 @@ describe('authorisation matrix (BE-32)', () => {
     expect(secured.length).toBe(26);
   });
 
-  it('no secured route is open without a token, except the BE-05 list', async () => {
+  it('no secured route is open without a token, with no valid token', async () => {
     const open: string[] = [];
     for (const op of secured) if ((await call(op)) === 'OPEN') open.push(`${op.method} ${op.path}`);
-    expect(open.sort()).toEqual([...OPEN_UNTIL_BE05].sort());
+    expect(open.sort()).toEqual([...OPEN_ROUTES].sort());
   });
 
-  it('a player token never opens a Controller route, except the BE-05 list', async () => {
+  it('a player token never opens a Controller route', async () => {
     const open: string[] = [];
     for (const op of secured.filter((o) => o.schemes.includes('controllerToken'))) {
       if ((await call(op, 'a-player-token')) === 'OPEN') open.push(`${op.method} ${op.path}`);
     }
-    expect(open.sort()).toEqual(OPEN_UNTIL_BE05.filter((r) => r.includes('/api/controller/')).sort());
+    expect(open.sort()).toEqual(OPEN_ROUTES.filter((r) => r.includes('/api/controller/')).sort());
   });
 
   // Need BE-05 tokens and the player read APIs (BE-13, BE-23) to be merged.
