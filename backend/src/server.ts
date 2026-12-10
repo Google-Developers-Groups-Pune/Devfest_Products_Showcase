@@ -15,8 +15,11 @@ import { firestoreControllerAuthStore, firestorePlayerAuthStore } from './servic
 import { ControllerAuthService } from './services/controller-auth.js';
 import { PlayerAuthService } from './services/player-auth.js';
 import { firestoreJoinStore } from './data/join-store.js';
+import { firestorePlayerConnectionStore } from './data/player-connection-store.js';
+import { firestoreRejoinStore } from './data/rejoin-store.js';
 import { firestoreSessionStore } from './data/session-store.js';
 import { JoinService } from './services/join.js';
+import { RejoinService } from './services/rejoin.js';
 import { SessionService } from './services/sessions.js';
 
 const env = loadEnv();
@@ -48,6 +51,13 @@ const join = new JoinService({
     toPlayers: (sessionId, event, payload) => realtime.emit.toPlayers(sessionId, event, payload),
   },
 });
+// Kicks the old device on a rejoin. Like the hooks above, only used on requests after listen().
+const rejoin = new RejoinService({
+  store: firestoreRejoinStore(repos),
+  tokens,
+  logger,
+  emit: { kickPlayer: (tokenId, event, payload) => realtime.emit.kickPlayer(tokenId, event, payload) },
+});
 
 // The real Gemini agents need the GCP environment (BE-38), which is on hold. Until then the
 // server runs on the deterministic fakes (BE-14).
@@ -76,6 +86,7 @@ const app = createApp({
   sessions,
   join,
   requireJoinToken: requireJoinToken(playerAuth),
+  rejoin,
 });
 const httpServer = createServer(app);
 
@@ -85,12 +96,11 @@ const authenticator: SocketAuthenticator = {
     return { controllerId, tokenId, expiresAt };
   },
   authenticatePlayer: async (token) => {
-    const { playerId, sessionId, tokenId } = await playerAuth.authenticate(token);
-    return { playerId, sessionId, tokenId };
+    const { playerId, sessionId, tokenId, eventId } = await playerAuth.authenticate(token);
+    return { playerId, sessionId, tokenId, eventId };
   },
 };
-// Until BE-12 lands, connection changes are not stored.
-const connectionStore: PlayerConnectionStore = { recordConnection: () => Promise.resolve(null) };
+const connectionStore: PlayerConnectionStore = firestorePlayerConnectionStore(repos);
 
 const realtime = createRealtimeGateway(httpServer, {
   corsOrigins: origins,
