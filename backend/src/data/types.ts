@@ -80,6 +80,11 @@ export interface SessionDoc {
   phase: SessionPhase;
   /** Round length chosen when the session opened (BE-08). Changed by BE-09 before the round starts. */
   roundDurationSeconds?: number;
+  /**
+   * Set when Next group closed this session (BE-36, API 29): the key it was called with and
+   * the session it opened, so a repeated call returns that session instead of opening another.
+   */
+  nextGroup?: { idempotencyKey: string; sessionId: string } | null;
   createdAt: Timestamp;
   startedAt: Timestamp | null;
   endedAt: Timestamp | null;

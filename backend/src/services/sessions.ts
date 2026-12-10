@@ -104,6 +104,42 @@ export interface ChangedDuration {
   session: { id: string; roundDurationSeconds: number };
 }
 
+/** Phases a session can be abandoned from (API 28, D31). A reason is required. */
+export const ABANDON_PHASES: readonly SessionPhase[] = ['JOINING', 'TREASURE_REVIEW', 'READY'];
+
+export interface CloseSessionCommand {
+  sessionId: string;
+  /** Trimmed. Null if none was given. Required to abandon, optional from RESULTS. */
+  reason: string | null;
+  controllerId: string;
+  correlationId: string;
+  at: Date;
+}
+
+export interface NextGroupCommand {
+  sessionId: string;
+  idempotencyKey: string;
+  controllerId: string;
+  correlationId: string;
+  at: Date;
+}
+
+export interface NextGroupResult extends OpenedSession {
+  closedSessionId: string;
+  /** True if this key was used before: nothing changed and the same new session is returned. */
+  replayed: boolean;
+}
+
+/** API 28 response. */
+export interface ClosedSessionView {
+  session: { id: string; phase: 'CLOSED' };
+}
+
+/** API 29 response. */
+export interface NextGroupView extends OpenedSession {
+  closedSessionId: string;
+}
+
 export interface SessionStore {
   /** `system/eventStatus`. Undefined until the first close: the day is OPEN. */
   eventStatus(): Promise<EventStatus | undefined>;
@@ -121,6 +157,19 @@ export interface SessionStore {
    * inside its start transaction), and writes an audit entry.
    */
   changeDuration(command: ChangeDurationCommand): Promise<ChangedDuration>;
+  /**
+   * API 28, in one transaction: from `ABANDON_PHASES` (422 REASON_REQUIRED without a reason)
+   * releases the players' RESERVED entrance IDs; from RESULTS keeps them (they are USED).
+   * Either way: phase CLOSED, player tokens revoked, audit "Session closed" with the reason.
+   * 404 NOT_FOUND, 409 INVALID_PHASE from any other phase.
+   */
+  closeSession(command: CloseSessionCommand): Promise<void>;
+  /**
+   * API 29, in one transaction: closes a RESULTS session (tokens revoked) and opens the next
+   * one with the same capacity and round length, with new codes. A repeated key returns the
+   * session it opened, changing nothing. 404 NOT_FOUND, 409 INVALID_PHASE.
+   */
+  nextGroup(command: NextGroupCommand): Promise<NextGroupResult>;
 }
 
 export interface SessionServiceDeps {
@@ -128,7 +177,7 @@ export interface SessionServiceDeps {
   clock: Clock;
   logger: Logger;
   /** Absent in tests that do not check sockets. */
-  emit?: Pick<RealtimeEmitter, 'toController' | 'toDisplay'> | undefined;
+  emit?: Pick<RealtimeEmitter, 'toController' | 'toDisplay' | 'toAll' | 'disconnectSession'> | undefined;
 }
 
 export class SessionService {
@@ -169,9 +218,60 @@ export class SessionService {
     return changed;
   }
 
+  /** API 28 · `POST /api/controller/sessions/:id/close` (BE-36). Abandon, or end after results. */
+  async close(sessionId: string, reason: unknown, controllerId: string): Promise<ClosedSessionView> {
+    await this.assertEventWritable();
+    const text = typeof reason === 'string' ? reason.trim() : '';
+    await this.deps.store.closeSession({
+      sessionId,
+      reason: text === '' ? null : text,
+      controllerId,
+      correlationId: currentContext()?.correlationId ?? 'unknown',
+      at: this.deps.clock.now(),
+    });
+    this.ended(sessionId, false);
+    return { session: { id: sessionId, phase: 'CLOSED' } };
+  }
+
+  /**
+   * API 29 · `POST /api/controller/sessions/:id/next-group` (BE-36). Only the Controller
+   * moves on from RESULTS: nothing here runs on a timer (D2).
+   */
+  async nextGroup(sessionId: string, idempotencyKey: string | undefined, controllerId: string): Promise<NextGroupView> {
+    const key = idempotencyKey?.trim() ?? '';
+    if (key === '') throw new AppError(400, 'IDEMPOTENCY_KEY_REQUIRED', 'Something went wrong. Please try again.');
+    await this.assertEventWritable();
+    const { replayed, closedSessionId, ...opened } = await this.deps.store.nextGroup({
+      sessionId,
+      idempotencyKey: key,
+      controllerId,
+      correlationId: currentContext()?.correlationId ?? 'unknown',
+      at: this.deps.clock.now(),
+    });
+    if (!replayed) {
+      this.ended(closedSessionId, true);
+      const payload = {
+        sessionId: opened.session.id,
+        capacity: opened.session.capacity,
+        roundDurationSeconds: opened.session.roundDurationSeconds,
+      };
+      this.deps.emit?.toController('session:opened', payload);
+      this.deps.emit?.toDisplay('session:opened', payload);
+      this.deps.logger.info({ closedSessionId, ...payload }, 'Next group opened');
+    }
+    return { closedSessionId, ...opened };
+  }
+
   async dashboard(): Promise<DashboardView> {
     const now = this.deps.clock.now();
     return { serverNow: now.toISOString(), ...(await this.deps.store.dashboard(now)) };
+  }
+
+  /** `session:closed` first, then the phones are disconnected: they keep the result until now (D30). */
+  private ended(sessionId: string, nextSessionOpened: boolean): void {
+    this.deps.emit?.toAll(sessionId, 'session:closed', { sessionId, nextSessionOpened });
+    this.deps.emit?.disconnectSession(sessionId);
+    this.deps.logger.info({ sessionId, nextSessionOpened }, 'Session closed');
   }
 
   /** Controller game actions are refused once the event day is closing or closed (D44, BE-29). */
@@ -185,6 +285,9 @@ export class SessionService {
     }
   }
 }
+
+/** "Session closed", with the reason where given (BE-36). The reason is stored separately too. */
+export const SESSION_CLOSED_SUMMARY = 'Session closed';
 
 /** "Round length changed - 120s", for the audit panel. */
 export function durationChangedSummary(roundDurationSeconds: number): string {

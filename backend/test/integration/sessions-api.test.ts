@@ -1,7 +1,7 @@
 import { pino } from 'pino';
 import request from 'supertest';
 import { Timestamp, type Firestore } from 'firebase-admin/firestore';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createFakeAgents } from '../../src/agents/fakes/index.js';
 import { AgentHealthService } from '../../src/agents/health.js';
 import { createApp } from '../../src/app.js';
@@ -10,6 +10,7 @@ import { TokenService } from '../../src/auth/tokens.js';
 import { FakeClock } from '../../src/core/clock.js';
 import { createRepositories, type Repositories } from '../../src/data/repositories/index.js';
 import { firestoreSessionStore } from '../../src/data/session-store.js';
+import type { SessionDoc } from '../../src/data/types.js';
 import { firestoreControllerAuthStore } from '../../src/services/auth-stores.js';
 import { ControllerAuthService } from '../../src/services/controller-auth.js';
 import { SessionService } from '../../src/services/sessions.js';
@@ -54,6 +55,8 @@ async function world(): Promise<World> {
     emit: {
       toController: (event, payload) => void emitted.push({ to: 'controller', event, payload }),
       toDisplay: (event, payload) => void emitted.push({ to: 'display', event, payload }),
+      toAll: (sessionId, event, payload) => void emitted.push({ to: `all:${sessionId}`, event, payload }),
+      disconnectSession: (sessionId) => void emitted.push({ to: `all:${sessionId}`, event: 'disconnect', payload: null }),
     },
   });
   const app = createApp({
@@ -439,5 +442,218 @@ describeWithEmulator('BE-09 change round duration (API 6), end to end (emulator)
     const { sessionId } = await openOne();
     const res = await request(w.app).patch(`/api/controller/sessions/${sessionId}/duration`).send({ roundDurationSeconds: 120 });
     expect(res.status).toBe(401);
+  });
+});
+
+describeWithEmulator('BE-36 close session and next group (APIs 28 and 29), end to end (emulator)', { timeout: 30_000 }, () => {
+  beforeEach(async () => {
+    w = await world();
+  });
+
+  afterEach(async () => {
+    await w.close();
+  });
+
+  const auth = () => `Bearer ${w.token}`;
+  const close = (sessionId: string, body?: object) => {
+    const req = request(w.app).post(`/api/controller/sessions/${sessionId}/close`).set('Authorization', auth());
+    return body === undefined ? req : req.send(body);
+  };
+  const nextGroup = (sessionId: string, key?: string) => {
+    const req = request(w.app).post(`/api/controller/sessions/${sessionId}/next-group`).set('Authorization', auth());
+    return key === undefined ? req : req.set('Idempotency-Key', key);
+  };
+
+  /** Opens a session with one joined player holding an entrance ID, then sets its phase. */
+  async function sessionIn(phase: SessionDoc['phase'], entrance: 'RESERVED' | 'USED' = 'RESERVED') {
+    const opened = await open({ capacity: 4, roundDurationSeconds: 120 });
+    const sessionId = opened.body.session.id as string;
+    const eventId = (await active()).body.eventDay.id as string;
+    const ref = { eventId, sessionId };
+    await w.repos.players(ref).create('ply_1', {
+      sessionId,
+      fullName: 'Neha Rao',
+      firstName: 'Neha',
+      entranceId: 'DF-2026-0001',
+      slotNumber: 1,
+      state: 'LOBBY',
+      connection: 'CONNECTED',
+      activeTokenId: 'tok_1',
+    });
+    await w.repos.entranceIds(eventId).reserve({ entranceId: 'DF-2026-0001', sessionId, playerId: 'ply_1' });
+    if (entrance === 'USED') await w.repos.entranceIds(eventId).markUsed('DF-2026-0001');
+    await w.repos.sessions(eventId).update(sessionId, { phase });
+    w.emitted.length = 0;
+    return { sessionId, eventId, ref };
+  }
+
+  describe('close (API 28)', () => {
+    it.each([undefined, {}, { reason: '   ' }, { reason: 7 }])('abandon without a reason (%j): 422 REASON_REQUIRED, nothing changes', async (body) => {
+      const { sessionId, eventId } = await sessionIn('JOINING');
+      const res = await close(sessionId, body);
+      expect(res.status).toBe(422);
+      expect(res.body.error.code).toBe('REASON_REQUIRED');
+      expect((await w.repos.sessions(eventId).get(sessionId))?.phase).toBe('JOINING');
+      expect(w.emitted).toEqual([]);
+    });
+
+    it.each(['JOINING', 'TREASURE_REVIEW', 'READY'] as const)('abandons from %s: CLOSED, IDs released, tokens revoked, audited', async (phase) => {
+      const { sessionId, eventId, ref } = await sessionIn(phase);
+      w.clock.advance(60_000);
+      const res = await close(sessionId, { reason: ' Only 3 players turned up ' });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ session: { id: sessionId, phase: 'CLOSED' } });
+
+      const stored = await w.repos.sessions(eventId).get(sessionId);
+      expect(stored?.phase).toBe('CLOSED');
+      expect(stored?.endedAt?.toDate()).toEqual(w.clock.now());
+      expect(await w.repos.entranceIds(eventId).get('DF-2026-0001')).toBeUndefined();
+      expect((await w.repos.players(ref).get('ply_1'))?.activeTokenId).toBeNull();
+      const audit = (await w.repos.auditEvents(eventId).list()).find((a) => a.data.action === 'SESSION_CLOSED');
+      expect(audit?.data).toMatchObject({ summary: 'Session closed', reason: 'Only 3 players turned up', controllerId: 'ctl_1' });
+      expect((await active()).body.audit[0]).toEqual({ at: '2026-12-05T09:01:00.000Z', summary: 'Session closed' });
+    });
+
+    it('sends session:closed, then disconnects the phones; the reason is never sent', async () => {
+      const { sessionId } = await sessionIn('JOINING');
+      await close(sessionId, { reason: 'Only 3 players turned up' });
+      expect(w.emitted).toEqual([
+        { to: `all:${sessionId}`, event: 'session:closed', payload: { sessionId, nextSessionOpened: false } },
+        { to: `all:${sessionId}`, event: 'disconnect', payload: null },
+      ]);
+    });
+
+    it('after an abandon, a new session can open and the same person can join it', async () => {
+      const { sessionId, eventId } = await sessionIn('JOINING');
+      await close(sessionId, { reason: 'Only 3 players turned up' });
+      expect((await open({ capacity: 4, roundDurationSeconds: 90 })).status).toBe(201);
+      await w.repos.entranceIds(eventId).reserve({ entranceId: 'DF-2026-0001', sessionId: 'ses_later', playerId: 'ply_9' });
+    });
+
+    it('ends a session from RESULTS with no reason; USED entrance IDs stay used', async () => {
+      const { sessionId, eventId } = await sessionIn('RESULTS', 'USED');
+      const res = await close(sessionId);
+      expect(res.status).toBe(200);
+      expect((await w.repos.sessions(eventId).get(sessionId))?.phase).toBe('CLOSED');
+      expect((await w.repos.entranceIds(eventId).get('DF-2026-0001'))?.status).toBe('USED');
+      const audit = (await w.repos.auditEvents(eventId).list()).find((a) => a.data.action === 'SESSION_CLOSED');
+      expect(audit?.data.reason).toBeNull();
+    });
+
+    it('keeps a reason given from RESULTS', async () => {
+      const { sessionId, eventId } = await sessionIn('RESULTS', 'USED');
+      await close(sessionId, { reason: 'Last group of the day' });
+      const audit = (await w.repos.auditEvents(eventId).list()).find((a) => a.data.action === 'SESSION_CLOSED');
+      expect(audit?.data.reason).toBe('Last group of the day');
+    });
+
+    it.each(['PLAYING', 'RESULT_PENDING', 'DISCARDED', 'CLOSED'] as const)('409 INVALID_PHASE from %s', async (phase) => {
+      const { sessionId, eventId } = await sessionIn(phase);
+      const res = await close(sessionId, { reason: 'x' });
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe('INVALID_PHASE');
+      expect((await w.repos.sessions(eventId).get(sessionId))?.phase).toBe(phase);
+    });
+
+    it('404 NOT_FOUND for an unknown session', async () => {
+      await sessionIn('JOINING');
+      expect((await close('ses_nope', { reason: 'x' })).status).toBe(404);
+    });
+  });
+
+  describe('next group (API 29)', () => {
+    it('400 IDEMPOTENCY_KEY_REQUIRED without the header', async () => {
+      const { sessionId } = await sessionIn('RESULTS', 'USED');
+      const res = await nextGroup(sessionId);
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+    });
+
+    it('closes the session and opens the next with the same capacity and length, in one go', async () => {
+      const { sessionId, eventId, ref } = await sessionIn('RESULTS', 'USED');
+      const res = await nextGroup(sessionId, 'key-1');
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({
+        closedSessionId: sessionId,
+        session: { phase: 'JOINING', capacity: 4, roundDurationSeconds: 120, joinedCount: 0 },
+      });
+      const newId = res.body.session.id as string;
+      expect(newId).not.toBe(sessionId);
+      expect(res.body.slots).toHaveLength(4);
+      expect(new Set(res.body.slots.map((s: { code: string }) => s.code)).size).toBe(4);
+      expect(res.body.slots[0]).toMatchObject({ slotNumber: 1, shape: 'BLUE_CIRCLE', slotState: 'UNJOINED', player: null });
+
+      expect((await w.repos.sessions(eventId).get(sessionId))?.phase).toBe('CLOSED');
+      expect((await w.repos.players(ref).get('ply_1'))?.activeTokenId).toBeNull();
+      expect((await w.repos.sessions(eventId).get(newId))?.phase).toBe('JOINING');
+      expect((await w.repos.slots({ eventId, sessionId: newId }).list()).map((s) => s.data.code).sort()).toEqual(
+        res.body.slots.map((s: { code: string }) => s.code).sort(),
+      );
+      expect((await active()).body.session).toMatchObject({ id: newId, phase: 'JOINING' });
+    });
+
+    it('sends session:closed, disconnects the old phones, then session:opened to the Controller and display', async () => {
+      const { sessionId } = await sessionIn('RESULTS', 'USED');
+      const res = await nextGroup(sessionId, 'key-1');
+      const opened = { sessionId: res.body.session.id, capacity: 4, roundDurationSeconds: 120 };
+      expect(w.emitted).toEqual([
+        { to: `all:${sessionId}`, event: 'session:closed', payload: { sessionId, nextSessionOpened: true } },
+        { to: `all:${sessionId}`, event: 'disconnect', payload: null },
+        { to: 'controller', event: 'session:opened', payload: opened },
+        { to: 'display', event: 'session:opened', payload: opened },
+      ]);
+    });
+
+    it('a double click with the same key returns the same new session and opens only one', async () => {
+      const { sessionId, eventId } = await sessionIn('RESULTS', 'USED');
+      const first = await nextGroup(sessionId, 'key-1');
+      const second = await nextGroup(sessionId, 'key-1');
+      expect(second.status).toBe(201);
+      expect(second.body).toEqual(first.body);
+      expect(w.emitted.filter((e) => e.event === 'session:opened')).toHaveLength(2);
+      expect((await w.repos.sessions(eventId).list()).filter((s) => s.data.phase === 'JOINING')).toHaveLength(1);
+    });
+
+    it('two clicks at the same moment open one session', async () => {
+      const { sessionId, eventId } = await sessionIn('RESULTS', 'USED');
+      const [a, b] = await Promise.all([nextGroup(sessionId, 'key-1'), nextGroup(sessionId, 'key-1')]);
+      expect([a.status, b.status]).toEqual([201, 201]);
+      expect(a.body.session.id).toBe(b.body.session.id);
+      expect((await w.repos.sessions(eventId).list()).filter((s) => s.data.phase === 'JOINING')).toHaveLength(1);
+    });
+
+    it('a different key after it: 409 INVALID_PHASE', async () => {
+      const { sessionId } = await sessionIn('RESULTS', 'USED');
+      await nextGroup(sessionId, 'key-1');
+      const res = await nextGroup(sessionId, 'key-2');
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe('INVALID_PHASE');
+    });
+
+    it.each(['JOINING', 'READY', 'PLAYING', 'RESULT_PENDING', 'DISCARDED'] as const)('409 INVALID_PHASE from %s', async (phase) => {
+      const { sessionId } = await sessionIn(phase);
+      const res = await nextGroup(sessionId, 'key-1');
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe('INVALID_PHASE');
+    });
+
+    it('nothing happens on a timer: RESULTS stays RESULTS until the Controller acts', async () => {
+      const { sessionId } = await sessionIn('RESULTS', 'USED');
+      w.clock.advance(5 * 60_000);
+      expect((await active()).body.session).toMatchObject({ id: sessionId, phase: 'RESULTS' });
+    });
+  });
+
+  it('409 EVENT_CLOSING_FAILED for both while closing has failed', async () => {
+    const { sessionId } = await sessionIn('RESULTS', 'USED');
+    await w.repos.eventStatus.set({ status: 'CLOSING_FAILED', closedAt: null, failure: { stage: 'DELETE', code: 'X', remaining: 1 } });
+    expect((await close(sessionId)).body.error.code).toBe('EVENT_CLOSING_FAILED');
+    expect((await nextGroup(sessionId, 'key-1')).body.error.code).toBe('EVENT_CLOSING_FAILED');
+  });
+
+  it('both need a Controller token', async () => {
+    const { sessionId } = await sessionIn('RESULTS', 'USED');
+    expect((await request(w.app).post(`/api/controller/sessions/${sessionId}/close`)).status).toBe(401);
+    expect((await request(w.app).post(`/api/controller/sessions/${sessionId}/next-group`).set('Idempotency-Key', 'k')).status).toBe(401);
   });
 });

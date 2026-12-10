@@ -48,6 +48,8 @@ const sessions = new SessionService({
   emit: {
     toController: (event, payload) => realtime.emit.toController(event, payload),
     toDisplay: (event, payload) => realtime.emit.toDisplay(event, payload),
+    toAll: (sessionId, event, payload) => realtime.emit.toAll(sessionId, event, payload),
+    disconnectSession: (sessionId) => realtime.emit.disconnectSession(sessionId),
   },
 });
 
