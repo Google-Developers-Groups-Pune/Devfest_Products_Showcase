@@ -72,7 +72,7 @@ describeWithEmulator('BE-32: nothing private reaches a phone, the display or the
     const { repos, session, round } = await seedRound(db);
     const { eventId, sessionId } = session;
     await repos.sessions(eventId).update(sessionId, { phase: 'READY', startedAt: null });
-    await repos.rounds(session).update(round.roundId, { roundStartedAt: null, roundDurationSeconds: 2 });
+    await repos.rounds(session).update(round.roundId, { roundStartedAt: null, roundDurationSeconds: 60 });
     await repos.candidates(session).create('candidate-1', {
       visible: {
         title: 'The Golden Mango',
@@ -145,7 +145,12 @@ describeWithEmulator('BE-32: nothing private reaches a phone, the display or the
     }
     await pipeline.idle();
 
-    // The 2-second round ends by its timer; then the result is settled.
+    // End the round only once every prompt is scored: a 100 scored after the round ends counts
+    // for the result but does not unlock (Suraj, Q1), and a slow machine must not change that.
+    // Moving roundEndAt into the past and recovering the timers ends it through the real timer.
+    rounds.stop();
+    await repos.rounds(session).update(round.roundId, { roundEndAt: Timestamp.fromMillis(Date.now() - 1000) });
+    await rounds.recoverTimers();
     for (let i = 0; i < 100 && !(await repos.result(round).get()); i++) await new Promise((r) => setTimeout(r, 50));
     rounds.stop();
     results.stop();
