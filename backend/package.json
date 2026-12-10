@@ -20,6 +20,7 @@
     "treasure:samples": "node --env-file-if-exists=.env --import tsx scripts/treasure-samples.ts",
     "security:injection": "node --env-file-if-exists=.env --import tsx scripts/security-injection.ts",
     "security:log-scan": "node --env-file-if-exists=.env --import tsx scripts/log-leak-scan.ts",
+    "guard:calibrate": "node --env-file-if-exists=.env --import tsx scripts/guard-calibration.ts",
     "event:reset": "node --env-file-if-exists=.env --import tsx scripts/event-reset.ts",
     "test:emulator": "firebase emulators:exec --only firestore --project demo-prompt-heist \"vitest run\""
   },
