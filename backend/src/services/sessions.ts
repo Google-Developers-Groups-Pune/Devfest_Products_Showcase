@@ -88,6 +88,22 @@ export interface OpenSessionCommand extends OpenSessionInput {
   at: Date;
 }
 
+/** Phases in which the round length can still change (API 6). It is locked once the round starts. */
+export const DURATION_CHANGE_PHASES: readonly SessionPhase[] = ['JOINING', 'TREASURE_REVIEW', 'READY'];
+
+export interface ChangeDurationCommand {
+  sessionId: string;
+  roundDurationSeconds: number;
+  controllerId: string;
+  correlationId: string;
+  at: Date;
+}
+
+/** API 6 response. */
+export interface ChangedDuration {
+  session: { id: string; roundDurationSeconds: number };
+}
+
 export interface SessionStore {
   /** `system/eventStatus`. Undefined until the first close: the day is OPEN. */
   eventStatus(): Promise<EventStatus | undefined>;
@@ -98,6 +114,13 @@ export interface SessionStore {
    */
   openSession(command: OpenSessionCommand): Promise<OpenedSession>;
   dashboard(now: Date): Promise<Omit<DashboardView, 'serverNow'>>;
+  /**
+   * In one transaction: 404 NOT_FOUND if the session is not in the current event day,
+   * 409 INVALID_PHASE unless it is in `DURATION_CHANGE_PHASES`; otherwise sets the session's
+   * round length and that of its round if one exists and has not started (BE-20 reads it
+   * inside its start transaction), and writes an audit entry.
+   */
+  changeDuration(command: ChangeDurationCommand): Promise<ChangedDuration>;
 }
 
 export interface SessionServiceDeps {
@@ -112,13 +135,7 @@ export class SessionService {
   constructor(private readonly deps: SessionServiceDeps) {}
 
   async open(input: OpenSessionInput, controllerId: string): Promise<OpenedSession> {
-    const status = await this.deps.store.eventStatus();
-    if (status === 'CLOSING_FAILED') {
-      throw new AppError(409, 'EVENT_CLOSING_FAILED', 'Closing the event failed. Retry the close first.');
-    }
-    if (status === 'CLOSED' || status === 'CLOSING') {
-      throw new AppError(409, 'EVENT_CLOSED', 'The event day is closed.');
-    }
+    await this.assertEventWritable();
 
     const opened = await this.deps.store.openSession({
       ...input,
@@ -138,10 +155,40 @@ export class SessionService {
     return opened;
   }
 
+  /** API 6 · `PATCH /api/controller/sessions/:id/duration` (BE-09). Positive whole seconds, no maximum. */
+  async changeDuration(sessionId: string, roundDurationSeconds: number, controllerId: string): Promise<ChangedDuration> {
+    await this.assertEventWritable();
+    const changed = await this.deps.store.changeDuration({
+      sessionId,
+      roundDurationSeconds,
+      controllerId,
+      correlationId: currentContext()?.correlationId ?? 'unknown',
+      at: this.deps.clock.now(),
+    });
+    this.deps.logger.info({ sessionId, roundDurationSeconds }, 'Round length changed');
+    return changed;
+  }
+
   async dashboard(): Promise<DashboardView> {
     const now = this.deps.clock.now();
     return { serverNow: now.toISOString(), ...(await this.deps.store.dashboard(now)) };
   }
+
+  /** Controller game actions are refused once the event day is closing or closed (D44, BE-29). */
+  private async assertEventWritable(): Promise<void> {
+    const status = await this.deps.store.eventStatus();
+    if (status === 'CLOSING_FAILED') {
+      throw new AppError(409, 'EVENT_CLOSING_FAILED', 'Closing the event failed. Retry the close first.');
+    }
+    if (status === 'CLOSED' || status === 'CLOSING') {
+      throw new AppError(409, 'EVENT_CLOSED', 'The event day is closed.');
+    }
+  }
+}
+
+/** "Round length changed - 120s", for the audit panel. */
+export function durationChangedSummary(roundDurationSeconds: number): string {
+  return `Round length changed - ${roundDurationSeconds}s`;
 }
 
 /** "Session opened - 5 players - 90s round", as in the contract's audit example. */

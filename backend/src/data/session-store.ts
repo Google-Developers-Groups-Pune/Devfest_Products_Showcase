@@ -4,6 +4,8 @@ import { AppError } from '../core/errors.js';
 import { generateJoinCodes, shapeForSlot } from '../domain/sessions/join-codes.js';
 import { sessionMachine } from '../domain/state-machines/index.js';
 import {
+  DURATION_CHANGE_PHASES,
+  durationChangedSummary,
   sessionOpenedSummary,
   type ControllerSlotView,
   type DashboardView,
@@ -125,6 +127,38 @@ export function firestoreSessionStore(repos: SessionStoreRepos): SessionStore {
           player: null,
         })),
       };
+    },
+
+    async changeDuration(command) {
+      const events = await repos.events.list();
+      const eventId = latest(events.filter(({ data }) => data.status === 'OPEN'))?.id;
+      if (eventId === undefined) throw new AppError(404, 'NOT_FOUND', 'Session not found.');
+      const ref: SessionRef = { eventId, sessionId: command.sessionId };
+      const sessionDoc = repos.sessions(eventId).ref(command.sessionId);
+
+      await repos.db.runTransaction(async (tx) => {
+        const [session, rounds] = await Promise.all([tx.get(sessionDoc), tx.get(repos.rounds(ref).collection)]);
+        const phase = session.data()?.phase;
+        if (!phase) throw new AppError(404, 'NOT_FOUND', 'Session not found.');
+        if (!DURATION_CHANGE_PHASES.includes(phase)) {
+          throw new AppError(409, 'INVALID_PHASE', 'The round length is locked once the round starts.');
+        }
+        tx.update(sessionDoc, { roundDurationSeconds: command.roundDurationSeconds });
+        // The round, once BE-19 has created it, holds the length BE-20 starts with.
+        for (const round of rounds.docs) {
+          if (round.data().roundStartedAt === null) tx.update(round.ref, { roundDurationSeconds: command.roundDurationSeconds });
+        }
+        tx.create(repos.auditEvents(eventId).collection.doc(), {
+          at: Timestamp.fromDate(command.at),
+          actor: 'CONTROLLER',
+          controllerId: command.controllerId,
+          action: 'DURATION_CHANGED',
+          summary: durationChangedSummary(command.roundDurationSeconds),
+          reason: null,
+          correlationId: command.correlationId,
+        });
+      });
+      return { session: { id: command.sessionId, roundDurationSeconds: command.roundDurationSeconds } };
     },
 
     async dashboard() {
