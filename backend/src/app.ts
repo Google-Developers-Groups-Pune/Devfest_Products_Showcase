@@ -10,6 +10,7 @@ import type { RoundDecisionService } from './services/round-decision.js';
 import type { RoundMonitorService } from './services/round-monitor.js';
 import type { RoundResultService } from './services/round-result.js';
 import type { SessionService } from './services/sessions.js';
+import type { StateService } from './services/state.js';
 import type { StartRoundService } from './services/start-round.js';
 import type { WinnersExportService } from './services/winners-export.js';
 import type { Clock } from './core/clock.js';
@@ -53,6 +54,10 @@ export interface AppDeps {
   requireJoinToken?: RequestHandler;
   /** Rejoin, API 22 (BE-12). */
   rejoin?: RejoinService;
+  /** Hydrate calls, APIs 23 and 27 (BE-13). API 23 also needs `requirePlayer`. */
+  state?: StateService;
+  /** BE-05 player token check, for API 23. */
+  requirePlayer?: RequestHandler;
   /** Controller login and the token check in front of every Controller route but login (BE-05). */
   controllerAuth: ControllerAuth;
 }
@@ -92,8 +97,17 @@ export function createApp(deps: AppDeps): Express {
       sessions: deps.sessions,
     }),
   );
-  app.use('/api/player', playerRouter({ prompts: deps.prompts && { ...deps.prompts, clock: deps.clock }, join: deps.join, requireJoinToken: deps.requireJoinToken, rejoin: deps.rejoin }));
-  app.use('/api/display', displayRouter());
+  app.use(
+    '/api/player',
+    playerRouter({
+      prompts: deps.prompts && { ...deps.prompts, clock: deps.clock },
+      join: deps.join,
+      requireJoinToken: deps.requireJoinToken,
+      rejoin: deps.rejoin,
+      me: deps.state && deps.requirePlayer && { state: deps.state, requirePlayer: deps.requirePlayer },
+    }),
+  );
+  app.use('/api/display', displayRouter(deps.state));
 
   app.use(notFound());
   app.use(errorHandler(deps.logger));
