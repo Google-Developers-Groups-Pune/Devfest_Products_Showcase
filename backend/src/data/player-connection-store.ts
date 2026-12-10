@@ -1,23 +1,16 @@
+import { namesRevealed } from '../projections/state.js';
 import type { Connection, SlotNumber } from '../realtime/events.js';
 import type { PlayerConnectionInfo, PlayerConnectionStore, PlayerIdentity } from '../realtime/ports.js';
 import type { Repositories } from './repositories/index.js';
-import type { PlayerDoc, SessionDoc } from './types.js';
+import type { SessionDoc } from './types.js';
+
+/** The D16 rule lives with the other projections (BE-13). */
+export { namesRevealed };
 
 /** The repositories this store uses. A narrow type, so tests can see what it touches. */
 export type PlayerConnectionRepos = Pick<Repositories, 'db' | 'events' | 'sessions' | 'players'>;
 
 const ENDED: readonly SessionDoc['phase'][] = ['CLOSED', 'DISCARDED'];
-/** Phases from the round start on: every name is public by then. */
-const STARTED: readonly SessionDoc['phase'][] = ['PLAYING', 'RESULT_PENDING', 'RESULTS', 'CLOSED', 'DISCARDED'];
-
-/**
- * True once `players:revealed` has been sent (D16): every slot is joined and every name
- * approved (BE-39), or the round has started.
- */
-export function namesRevealed(session: SessionDoc, players: readonly PlayerDoc[]): boolean {
-  if (STARTED.includes(session.phase)) return true;
-  return players.length >= session.capacity && players.every((player) => player.nameReview === 'APPROVED');
-}
 
 /**
  * Firestore-backed `PlayerConnectionStore` (BE-12). Stores each player's `connection`, so the

@@ -1,7 +1,9 @@
 import { Router, type RequestHandler } from 'express';
 import type { JoinService } from '../../../services/join.js';
 import type { RejoinService } from '../../../services/rejoin.js';
+import type { StateService } from '../../../services/state.js';
 import { joinRouter } from './join.js';
+import { meRouter } from './me.js';
 import { rejoinRouter } from './rejoin.js';
 import { promptsRouter, type PromptsRouterDeps } from './prompts.js';
 
@@ -14,6 +16,8 @@ export interface PlayerRouterDeps {
   requireJoinToken?: RequestHandler | undefined;
   /** API 22 (BE-12). Mounted only when given. */
   rejoin?: RejoinService | undefined;
+  /** API 23 (BE-13). Mounted only when given, with BE-05 `requirePlayer`. */
+  me?: { state: StateService; requirePlayer: RequestHandler } | undefined;
 }
 
 /**
@@ -24,6 +28,7 @@ export function playerRouter(deps: PlayerRouterDeps = {}): Router {
   const router = Router();
   if (deps.join) router.use(joinRouter(deps.join, deps.requireJoinToken));
   if (deps.rejoin) router.use(rejoinRouter(deps.rejoin));
+  if (deps.me) router.use(meRouter(deps.me.state, deps.me.requirePlayer));
   if (deps.prompts) router.use(promptsRouter(deps.prompts));
   return router;
 }

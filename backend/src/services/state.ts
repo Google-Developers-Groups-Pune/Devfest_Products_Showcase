@@ -1,0 +1,63 @@
+import type { Logger } from 'pino';
+import type { PlayerClaims } from '../auth/tokens.js';
+import type { Clock } from '../core/clock.js';
+import { AppError } from '../core/errors.js';
+import { toDisplayDto, toPlayerDto, type DisplayDto, type PlayerDto, type SessionSnapshot } from '../projections/state.js';
+import { assertPublicPayload } from '../realtime/public-payload.js';
+import { ROUND_IMAGE_URL_TTL_SECONDS, type TreasureImageUrls } from './start-round.js';
+
+export interface StateStore {
+  /** The player's session, or undefined if it is gone. */
+  forPlayer(claims: Pick<PlayerClaims, 'eventId' | 'sessionId'>): Promise<SessionSnapshot | undefined>;
+  /** The open session of the current event day, or null in SETUP. */
+  forDisplay(): Promise<SessionSnapshot | null>;
+}
+
+export interface StateServiceDeps {
+  store: StateStore;
+  clock: Clock;
+  logger: Logger;
+  /** Shown on the audience screen (config, D24). */
+  joinUrl: string;
+  /** Signs the treasure image (BE-35). Without it, or if signing fails, `treasure` is null. */
+  images?: TreasureImageUrls | undefined;
+}
+
+/**
+ * Hydrate calls (BE-13): API 23 for phones and API 27 for the audience screen, used on load
+ * and after every reconnect. The projections in `projections/state.ts` decide what is shown;
+ * every response is also checked for private fields before it leaves (BE-32).
+ */
+export class StateService {
+  constructor(private readonly deps: StateServiceDeps) {}
+
+  /** API 23 · `GET /api/player/me`. The token check (BE-05) has already passed. */
+  async playerMe(claims: PlayerClaims): Promise<PlayerDto> {
+    const snapshot = await this.deps.store.forPlayer(claims);
+    const imageUrl = snapshot ? await this.imageUrl(snapshot) : null;
+    const dto = snapshot ? toPlayerDto(snapshot, claims.playerId, this.deps.clock.now(), imageUrl) : undefined;
+    if (!dto) throw new AppError(401, 'UNAUTHENTICATED', 'Please join again.');
+    assertPublicPayload('GET /api/player/me', dto);
+    return dto;
+  }
+
+  /** API 27 · `GET /api/display/state`. Public. */
+  async displayState(): Promise<DisplayDto> {
+    const snapshot = await this.deps.store.forDisplay();
+    const imageUrl = snapshot ? await this.imageUrl(snapshot) : null;
+    const dto = toDisplayDto(snapshot, this.deps.clock.now(), this.deps.joinUrl, imageUrl);
+    assertPublicPayload('GET /api/display/state', dto);
+    return dto;
+  }
+
+  /** A fresh signed URL on every hydrate, only when the treasure is shown. */
+  private async imageUrl(snapshot: SessionSnapshot): Promise<string | null> {
+    if (!snapshot.round || !snapshot.treasure || !this.deps.images) return null;
+    try {
+      return await this.deps.images.signedUrl(snapshot.session.id, snapshot.treasure.treasureId, ROUND_IMAGE_URL_TTL_SECONDS);
+    } catch (err) {
+      this.deps.logger.error({ err, sessionId: snapshot.session.id }, 'Could not sign the treasure image URL');
+      return null;
+    }
+  }
+}

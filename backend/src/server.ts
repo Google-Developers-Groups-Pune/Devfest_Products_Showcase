@@ -8,7 +8,7 @@ import { systemClock } from './core/clock.js';
 import { createLogger } from './core/logger.js';
 import { createFirestore } from './data/firestore.js';
 import { createRepositories } from './data/repositories/index.js';
-import { requireJoinToken } from './http/middleware/auth.js';
+import { requireJoinToken, requirePlayer } from './http/middleware/auth.js';
 import { createRealtimeGateway } from './realtime/gateway.js';
 import type { PlayerConnectionStore, SocketAuthenticator } from './realtime/ports.js';
 import { firestoreControllerAuthStore, firestorePlayerAuthStore } from './services/auth-stores.js';
@@ -18,9 +18,11 @@ import { firestoreJoinStore } from './data/join-store.js';
 import { firestorePlayerConnectionStore } from './data/player-connection-store.js';
 import { firestoreRejoinStore } from './data/rejoin-store.js';
 import { firestoreSessionStore } from './data/session-store.js';
+import { firestoreStateStore } from './data/state-store.js';
 import { JoinService } from './services/join.js';
 import { RejoinService } from './services/rejoin.js';
 import { SessionService } from './services/sessions.js';
+import { StateService } from './services/state.js';
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL);
@@ -77,6 +79,15 @@ const sessions = new SessionService({
   },
 });
 
+// Hydrate calls (BE-13). No treasure image signing until the GCP environment (BE-38) is on,
+// so `treasure` stays null until then.
+const state = new StateService({
+  store: firestoreStateStore(repos),
+  clock: systemClock,
+  logger,
+  joinUrl: env.JOIN_URL ?? env.APP_DOMAIN ?? '',
+});
+
 const app = createApp({
   clock: systemClock,
   logger,
@@ -87,6 +98,8 @@ const app = createApp({
   join,
   requireJoinToken: requireJoinToken(playerAuth),
   rejoin,
+  state,
+  requirePlayer: requirePlayer(playerAuth),
 });
 const httpServer = createServer(app);
 
