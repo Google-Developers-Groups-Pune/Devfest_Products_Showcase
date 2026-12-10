@@ -5,6 +5,7 @@ import { requireController } from '../../middleware/auth.js';
 import { controllerAuthRouter } from './auth.js';
 import type { AuditLogService } from '../../../services/audit-log.js';
 import type { EventCloseService } from '../../../services/event-close.js';
+import type { RoundDecisionService } from '../../../services/round-decision.js';
 import type { RoundMonitorService } from '../../../services/round-monitor.js';
 import type { RoundResultService } from '../../../services/round-result.js';
 import type { SessionService } from '../../../services/sessions.js';
@@ -13,6 +14,7 @@ import type { WinnersExportService } from '../../../services/winners-export.js';
 import { agentHealthRouter } from './agent-health.js';
 import { eventRouter } from './event.js';
 import { auditLogRouter, roundMonitorRouter } from './monitor.js';
+import { roundDecisionRouter } from './round-decision.js';
 import { roundResultRouter } from './round-result.js';
 import { sessionsRouter } from './sessions.js';
 import { startRoundRouter } from './start-round.js';
@@ -24,6 +26,8 @@ export interface ControllerRouterDeps {
   agentHealth: AgentHealthService;
   /** API 15 (BE-28). Mounted only when given: the server does not connect to Firestore yet. */
   winners?: WinnersExportService | undefined;
+  /** APIs 13 and 14 (BE-25). Mounted only when given, like `winners`. */
+  decisions?: RoundDecisionService | undefined;
   /** API 11 (BE-26). Mounted only when given, like `winners`. */
   monitor?: RoundMonitorService | undefined;
   /** API 19 (BE-26). Mounted only when given, like `winners`. */
@@ -56,5 +60,6 @@ export function controllerRouter(deps: ControllerRouterDeps): Router {
   if (deps.events) router.use(eventRouter(deps.events));
   if (deps.rounds) router.use(startRoundRouter(deps.rounds, deps.events));
   if (deps.results) router.use(roundResultRouter(deps.results));
+  if (deps.decisions) router.use(roundDecisionRouter(deps.decisions, deps.events));
   return router;
 }

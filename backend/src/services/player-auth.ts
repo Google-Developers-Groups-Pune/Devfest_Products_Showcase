@@ -11,7 +11,7 @@ export class PlayerAuthService {
 
   /**
    * Checks a player token: 401 `UNAUTHENTICATED` if invalid or the player is gone,
-   * `SESSION_CLOSED` once the session is closed, `TOKEN_SUPERSEDED` if the player
+   * `SESSION_CLOSED` once the session is closed or discarded (BE-25), `TOKEN_SUPERSEDED` if the player
    * rejoined elsewhere (the token is not `player.activeTokenId`).
    */
   async authenticate(token: string): Promise<PlayerClaims> {
@@ -20,7 +20,7 @@ export class PlayerAuthService {
     });
     const session = await this.store.getSession(claims.eventId, claims.sessionId);
     if (session === undefined) throw new AppError(401, 'UNAUTHENTICATED', 'Please join again.');
-    if (session.phase === 'CLOSED') throw new AppError(401, 'SESSION_CLOSED', 'This game has finished.');
+    if (session.phase === 'CLOSED' || session.phase === 'DISCARDED') throw new AppError(401, 'SESSION_CLOSED', 'This game has finished.');
     const player = await this.store.getPlayer(claims.eventId, claims.sessionId, claims.playerId);
     if (player === undefined) throw new AppError(401, 'UNAUTHENTICATED', 'Please join again.');
     if (player.activeTokenId !== claims.tokenId) {

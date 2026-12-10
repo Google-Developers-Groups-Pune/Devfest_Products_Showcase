@@ -72,6 +72,7 @@ function app() {
     events: reached(),
     rounds: reached(),
     results: reached(),
+    decisions: reached(),
     // A permissive stand-in for BE-05 requirePlayer: API 24 must still refuse, because its
     // handler checks that a player was set before doing anything.
     prompts: { intake: reached(), requirePlayer: (_req, _res, next) => next() },

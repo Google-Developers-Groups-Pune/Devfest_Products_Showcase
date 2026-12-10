@@ -4,6 +4,7 @@ import type { Logger } from 'pino';
 import type { AgentHealthService } from './agents/health.js';
 import type { AuditLogService } from './services/audit-log.js';
 import type { EventCloseService } from './services/event-close.js';
+import type { RoundDecisionService } from './services/round-decision.js';
 import type { RoundMonitorService } from './services/round-monitor.js';
 import type { RoundResultService } from './services/round-result.js';
 import type { SessionService } from './services/sessions.js';
@@ -28,6 +29,8 @@ export interface AppDeps {
   agentHealth: AgentHealthService;
   /** Winners CSV, API 15 (BE-28). Optional until the server connects to Firestore. */
   winners?: WinnersExportService;
+  /** Confirm and discard, APIs 13 and 14 (BE-25). Optional until the server connects to Firestore. */
+  decisions?: RoundDecisionService;
   /** Live monitor, API 11 (BE-26). Optional until the server connects to Firestore. */
   monitor?: RoundMonitorService;
   /** Audit log, API 19 (BE-26). Optional until the server connects to Firestore. */
@@ -72,6 +75,7 @@ export function createApp(deps: AppDeps): Express {
       auth: deps.controllerAuth,
       agentHealth: deps.agentHealth,
       winners: deps.winners,
+      decisions: deps.decisions,
       monitor: deps.monitor,
       audit: deps.audit,
       events: deps.events,

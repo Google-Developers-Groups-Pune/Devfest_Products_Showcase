@@ -54,6 +54,11 @@ describe('PlayerAuthService.authenticate', () => {
     expect(await codeOf(auth.playerAuth.authenticate(token))).toBe('401 SESSION_CLOSED');
   });
 
+  it('401 SESSION_CLOSED once the round is discarded (BE-25)', async () => {
+    const { auth, token } = await setup('DISCARDED');
+    expect(await codeOf(auth.playerAuth.authenticate(token))).toBe('401 SESSION_CLOSED');
+  });
+
   it('401 UNAUTHENTICATED for junk, a controller token, or a missing player', async () => {
     const { auth, token } = await setup();
     const controllerToken = (await auth.tokens.signController('ctl_1')).token;
