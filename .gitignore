@@ -21,3 +21,6 @@ firestore-debug.log
 
 # Playwright MCP screenshots
 .playwright-mcp/
+
+# Guard calibration reports (BE-34), regenerated on demand
+backend/calibration-reports/

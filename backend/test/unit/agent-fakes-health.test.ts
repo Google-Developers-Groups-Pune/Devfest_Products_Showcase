@@ -12,6 +12,7 @@ import {
 import { AgentHealthService } from '../../src/agents/health.js';
 import { AGENT_NAMES, EXPRESSIONS, type GuardInput } from '../../src/agents/types.js';
 import { createApp } from '../../src/app.js';
+import { signedInControllerAuth } from '../fixtures/auth.js';
 import { FakeClock } from '../../src/core/clock.js';
 
 const GUARD_INPUT: GuardInput = {
@@ -176,7 +177,8 @@ describe('GET /api/controller/health/agents (API 18)', () => {
     const agents = createFakeAgents();
     agents.emoji.down = true;
     const app = createApp({
-      clock,
+            controllerAuth: signedInControllerAuth(),
+clock,
       logger: pino({ level: 'silent' }),
       corsOrigins: [],
       agentHealth: new AgentHealthService(agents, clock),

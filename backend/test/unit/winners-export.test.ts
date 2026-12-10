@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createFakeAgents } from '../../src/agents/fakes/index.js';
 import { AgentHealthService } from '../../src/agents/health.js';
 import { createApp } from '../../src/app.js';
+import { signedInControllerAuth } from '../fixtures/auth.js';
 import { FakeClock } from '../../src/core/clock.js';
 import { firestoreWinnersStore, type WinnersRepos } from '../../src/data/winners-store.js';
 import type {
@@ -278,7 +279,8 @@ describe('GET /api/controller/winners/export (API 15)', () => {
   function appWith(status: EventStatus, rows: WinnerRow[]) {
     const clock = new FakeClock();
     return createApp({
-      clock,
+            controllerAuth: signedInControllerAuth(),
+clock,
       logger: pino({ level: 'silent' }),
       corsOrigins: [],
       agentHealth: new AgentHealthService(createFakeAgents(), clock),

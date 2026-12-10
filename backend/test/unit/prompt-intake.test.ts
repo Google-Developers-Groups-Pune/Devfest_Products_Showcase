@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createFakeAgents } from '../../src/agents/fakes/index.js';
 import { AgentHealthService } from '../../src/agents/health.js';
 import { createApp } from '../../src/app.js';
+import { signedInControllerAuth } from '../fixtures/auth.js';
 import { FakeClock } from '../../src/core/clock.js';
 import { AppError } from '../../src/core/errors.js';
 import {
@@ -155,7 +156,8 @@ describe('POST /api/player/prompts', () => {
   function app() {
     clock = new FakeClock(at(-200));
     return createApp({
-      clock,
+            controllerAuth: signedInControllerAuth(),
+clock,
       logger: pino({ level: 'silent' }),
       corsOrigins: [],
       agentHealth: new AgentHealthService(createFakeAgents(), clock),

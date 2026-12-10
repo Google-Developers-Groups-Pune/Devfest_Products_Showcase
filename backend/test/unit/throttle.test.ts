@@ -10,6 +10,7 @@ import { FakeClock } from '../../src/core/clock.js';
 import { createLogger } from '../../src/core/logger.js';
 import { PROMPT_THROTTLE, SlidingWindowThrottle } from '../../src/http/middleware/throttle.js';
 import type { PromptIntakeService } from '../../src/services/prompt-intake.js';
+import { signedInControllerAuth } from '../fixtures/auth.js';
 
 describe('SlidingWindowThrottle', () => {
   it('allows 5 in a second and refuses the 6th, with time until a slot frees up', () => {
@@ -117,6 +118,7 @@ describe('POST /api/player/prompts throttling (BE-30)', () => {
       logger: createLogger('info', logStream),
       corsOrigins: [],
       agentHealth: new AgentHealthService(createFakeAgents(), clock),
+      controllerAuth: signedInControllerAuth(),
       prompts: { intake, requirePlayer },
       promptThrottle,
     });
@@ -170,6 +172,7 @@ describe('POST /api/player/prompts throttling (BE-30)', () => {
       logger: pino({ level: 'silent' }),
       corsOrigins: [],
       agentHealth: new AgentHealthService(createFakeAgents(), clock),
+      controllerAuth: signedInControllerAuth(),
       prompts: { intake, requirePlayer },
     });
     const statuses: number[] = [];

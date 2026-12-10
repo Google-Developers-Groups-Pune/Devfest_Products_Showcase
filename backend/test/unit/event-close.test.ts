@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { createFakeAgents } from '../../src/agents/fakes/index.js';
 import { AgentHealthService } from '../../src/agents/health.js';
 import { createApp } from '../../src/app.js';
+import { signedInControllerAuth } from '../fixtures/auth.js';
 import { FakeClock } from '../../src/core/clock.js';
 import {
   EventCloseService,
@@ -257,7 +258,8 @@ describe('resetEventStatus', () => {
 describe('APIs 16 and 17', () => {
   function appFor(w: ReturnType<typeof world>) {
     return createApp({
-      clock: w.clock,
+            controllerAuth: signedInControllerAuth(),
+clock: w.clock,
       logger: pino({ level: 'silent' }),
       corsOrigins: [],
       agentHealth: new AgentHealthService(createFakeAgents(), w.clock),
