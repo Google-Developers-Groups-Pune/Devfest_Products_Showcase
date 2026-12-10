@@ -54,7 +54,7 @@ export interface AppDeps {
   requireJoinToken?: RequestHandler;
   /** Rejoin, API 22 (BE-12). */
   rejoin?: RejoinService;
-  /** Hydrate calls, APIs 23 and 27 (BE-13). API 23 also needs `requirePlayer`. */
+  /** Hydrate calls, APIs 23 and 27 (BE-13), and the phone reads, APIs 25 and 26 (BE-23). The player APIs also need `requirePlayer`. */
   state?: StateService;
   /** BE-05 player token check, for API 23. */
   requirePlayer?: RequestHandler;

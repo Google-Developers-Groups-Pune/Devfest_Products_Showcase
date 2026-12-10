@@ -2,8 +2,20 @@ import type { Logger } from 'pino';
 import type { PlayerClaims } from '../auth/tokens.js';
 import type { Clock } from '../core/clock.js';
 import { AppError } from '../core/errors.js';
-import { toDisplayDto, toPlayerDto, type DisplayDto, type PlayerDto, type SessionSnapshot } from '../projections/state.js';
+import type { PromptDoc, ScoreDoc } from '../data/types.js';
+import {
+  toDisplayDto,
+  toPlayerDto,
+  toPlayerResultDto,
+  toPromptStatusDto,
+  type DisplayDto,
+  type PlayerDto,
+  type PlayerResultDto,
+  type PromptStatusDto,
+  type SessionSnapshot,
+} from '../projections/state.js';
 import { assertPublicPayload } from '../realtime/public-payload.js';
+import { BLOCKED_MESSAGE, FAILED_MESSAGE } from './scoring-pipeline.js';
 import { ROUND_IMAGE_URL_TTL_SECONDS, type TreasureImageUrls } from './start-round.js';
 
 export interface StateStore {
@@ -11,6 +23,11 @@ export interface StateStore {
   forPlayer(claims: Pick<PlayerClaims, 'eventId' | 'sessionId'>): Promise<SessionSnapshot | undefined>;
   /** The open session of the current event day, or null in SETUP. */
   forDisplay(): Promise<SessionSnapshot | null>;
+  /** One prompt of the session's round, with its score if scored. Undefined if there is none. */
+  prompt(
+    claims: Pick<PlayerClaims, 'eventId' | 'sessionId'>,
+    promptId: string,
+  ): Promise<{ prompt: { id: string; data: PromptDoc }; score: ScoreDoc | undefined } | undefined>;
 }
 
 export interface StateServiceDeps {
@@ -47,6 +64,28 @@ export class StateService {
     const imageUrl = snapshot ? await this.imageUrl(snapshot) : null;
     const dto = toDisplayDto(snapshot, this.deps.clock.now(), this.deps.joinUrl, imageUrl);
     assertPublicPayload('GET /api/display/state', dto);
+    return dto;
+  }
+
+  /** API 25 · `GET /api/player/prompts/:id`. Owner only: someone else's prompt is 404, like a missing one. */
+  async promptStatus(claims: PlayerClaims, promptId: string): Promise<PromptStatusDto> {
+    const found = promptId === '' ? undefined : await this.deps.store.prompt(claims, promptId);
+    if (!found || found.prompt.data.playerId !== claims.playerId) {
+      throw new AppError(404, 'NOT_FOUND', 'That prompt was not found.');
+    }
+    const dto = toPromptStatusDto(found.prompt, found.score, { blocked: BLOCKED_MESSAGE, failed: FAILED_MESSAGE });
+    assertPublicPayload('GET /api/player/prompts/:id', dto);
+    return dto;
+  }
+
+  /** API 26 · `GET /api/player/result`. */
+  async playerResult(claims: PlayerClaims): Promise<PlayerResultDto> {
+    const snapshot = await this.deps.store.forPlayer(claims);
+    if (!snapshot) throw new AppError(401, 'UNAUTHENTICATED', 'Please join again.');
+    const pending = toPlayerResultDto(snapshot, claims.playerId, null);
+    // The story image is only signed once the result is confirmed.
+    const dto = pending.status === 'PENDING' ? pending : toPlayerResultDto(snapshot, claims.playerId, await this.imageUrl(snapshot));
+    assertPublicPayload('GET /api/player/result', dto);
     return dto;
   }
 

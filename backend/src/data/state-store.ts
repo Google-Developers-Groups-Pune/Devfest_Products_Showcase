@@ -82,6 +82,22 @@ export function firestoreStateStore(repos: StateStoreRepos): StateStore {
   return {
     forPlayer: (claims) => snapshot(claims.eventId, claims.sessionId),
 
+    async prompt(claims, promptId) {
+      const ref = { eventId: claims.eventId, sessionId: claims.sessionId };
+      const started = latestStarted(await repos.rounds(ref).list());
+      if (!started) return undefined;
+      const roundRef = { ...ref, roundId: started.id };
+      // A path-unsafe ID cannot name a prompt: treat it as not found.
+      let data;
+      try {
+        data = await repos.prompts(roundRef).get(promptId);
+      } catch {
+        return undefined;
+      }
+      if (!data) return undefined;
+      return { prompt: { id: promptId, data }, score: await repos.scores(roundRef).get(promptId) };
+    },
+
     async forDisplay() {
       const current = (await repos.events.list())
         .filter(({ data }) => data.status === 'OPEN')

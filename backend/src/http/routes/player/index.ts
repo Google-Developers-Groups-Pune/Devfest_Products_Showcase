@@ -16,7 +16,7 @@ export interface PlayerRouterDeps {
   requireJoinToken?: RequestHandler | undefined;
   /** API 22 (BE-12). Mounted only when given. */
   rejoin?: RejoinService | undefined;
-  /** API 23 (BE-13). Mounted only when given, with BE-05 `requirePlayer`. */
+  /** APIs 23 (BE-13), 25 and 26 (BE-23). Mounted only when given, with BE-05 `requirePlayer`. */
   me?: { state: StateService; requirePlayer: RequestHandler } | undefined;
 }
 
