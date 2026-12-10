@@ -296,3 +296,76 @@ export function toDisplayDto(s: SessionSnapshot | null, now: Date, joinUrl: stri
     result: displayResult(s),
   };
 }
+
+// --------------------------------------------------------------------- BE-23
+
+/** API 25 response. */
+export interface PromptStatusDto {
+  promptId: string;
+  status: PromptStatus;
+  score: number | null;
+  feedback: string | null;
+  /** Safe text for a blocked or failed prompt, else null. */
+  message: string | null;
+  receivedAt: string;
+  sequence: number;
+}
+
+/** API 26 response. */
+export type PlayerResultDto =
+  | { status: 'PENDING' }
+  | {
+      status: 'CONFIRMED';
+      roundNumber: number;
+      myRank: number;
+      winner: Winner;
+      ranking: PublicRankingEntry[];
+      tieBreakExplanation: string | null;
+      story: { title: string; backstory: string; imageUrl: string } | null;
+    };
+
+/** API 25 · one of the player's own prompts. Built field by field: never the raw text. */
+export function toPromptStatusDto(
+  prompt: { id: string; data: PromptDoc },
+  score: ScoreDoc | undefined,
+  messages: { blocked: string; failed: string },
+): PromptStatusDto {
+  const { status } = prompt.data;
+  return {
+    promptId: prompt.id,
+    status,
+    score: score?.score ?? null,
+    feedback: score?.feedback ?? null,
+    message: status === 'BLOCKED' ? messages.blocked : status === 'FAILED' ? messages.failed : null,
+    receivedAt: iso(prompt.data.receivedAt),
+    sequence: prompt.data.sequence,
+  };
+}
+
+/**
+ * API 26 · the player's result. `PENDING` until the Controller confirms: a provisional winner
+ * is never shown to players. `myRank` is this player's row, found from the token's player ID.
+ */
+export function toPlayerResultDto(s: SessionSnapshot, playerId: string, imageUrl: string | null): PlayerResultDto {
+  const { result } = s;
+  if (!result || result.confirmation !== 'CONFIRMED' || s.session.data.phase !== 'RESULTS') return { status: 'PENDING' };
+  const winner = winnerFrom(s, result);
+  if (!winner) return { status: 'PENDING' };
+  const myIndex = result.ranking.findIndex((row) => row.playerId === playerId);
+  return {
+    status: 'CONFIRMED',
+    roundNumber: result.roundNumber ?? s.round?.roundNumber ?? 0,
+    myRank: myIndex === -1 ? result.ranking.length + 1 : myIndex + 1,
+    winner,
+    ranking: result.ranking.map((row, i) => ({
+      rank: i + 1,
+      slotNumber: slotNumber(row.slotNumber),
+      label: row.label,
+      shape: shapeOf(s, row.slotNumber),
+      // A player with no score shows as zero on the phone (D40); the value stays null.
+      bestScore: row.bestScore,
+    })),
+    tieBreakExplanation: result.tieBreak,
+    story: s.treasure && imageUrl !== null ? { title: s.treasure.title, backstory: s.treasure.backstory, imageUrl } : null,
+  };
+}
