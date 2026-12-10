@@ -13,7 +13,9 @@ import type { PlayerConnectionStore, SocketAuthenticator } from './realtime/port
 import { firestoreControllerAuthStore, firestorePlayerAuthStore } from './services/auth-stores.js';
 import { ControllerAuthService } from './services/controller-auth.js';
 import { PlayerAuthService } from './services/player-auth.js';
+import { firestoreJoinStore } from './data/join-store.js';
 import { firestoreSessionStore } from './data/session-store.js';
+import { JoinService } from './services/join.js';
 import { SessionService } from './services/sessions.js';
 
 const env = loadEnv();
@@ -34,6 +36,7 @@ const controllerAuth = new ControllerAuthService(firestoreControllerAuthStore(re
   loggedOut: (tokenId) => realtime.emit.disconnectController(tokenId),
 });
 const playerAuth = new PlayerAuthService(firestorePlayerAuthStore(repos), tokens);
+const join = new JoinService({ store: firestoreJoinStore(repos), tokens, logger });
 
 // The real Gemini agents need the GCP environment (BE-38), which is on hold. Until then the
 // server runs on the deterministic fakes (BE-14).
@@ -53,7 +56,7 @@ const sessions = new SessionService({
   },
 });
 
-const app = createApp({ clock: systemClock, logger, corsOrigins: origins, agentHealth, controllerAuth, sessions });
+const app = createApp({ clock: systemClock, logger, corsOrigins: origins, agentHealth, controllerAuth, sessions, join });
 const httpServer = createServer(app);
 
 const authenticator: SocketAuthenticator = {

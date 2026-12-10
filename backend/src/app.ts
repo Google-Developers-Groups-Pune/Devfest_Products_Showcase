@@ -4,6 +4,7 @@ import type { Logger } from 'pino';
 import type { AgentHealthService } from './agents/health.js';
 import type { AuditLogService } from './services/audit-log.js';
 import type { EventCloseService } from './services/event-close.js';
+import type { JoinService } from './services/join.js';
 import type { RoundDecisionService } from './services/round-decision.js';
 import type { RoundMonitorService } from './services/round-monitor.js';
 import type { RoundResultService } from './services/round-result.js';
@@ -45,6 +46,8 @@ export interface AppDeps {
   sessions?: SessionService;
   /** Prompt intake, API 24 (BE-21). Optional until the server connects to Firestore and BE-05 lands. */
   prompts?: Omit<PromptsRouterDeps, 'clock'>;
+  /** Join code check, API 20 (BE-10). */
+  join?: JoinService;
   /** Controller login and the token check in front of every Controller route but login (BE-05). */
   controllerAuth: ControllerAuth;
 }
@@ -84,7 +87,7 @@ export function createApp(deps: AppDeps): Express {
       sessions: deps.sessions,
     }),
   );
-  app.use('/api/player', playerRouter({ prompts: deps.prompts && { ...deps.prompts, clock: deps.clock } }));
+  app.use('/api/player', playerRouter({ prompts: deps.prompts && { ...deps.prompts, clock: deps.clock }, join: deps.join }));
   app.use('/api/display', displayRouter());
 
   app.use(notFound());

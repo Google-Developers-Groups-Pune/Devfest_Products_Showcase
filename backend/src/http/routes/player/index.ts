@@ -1,9 +1,13 @@
 import { Router } from 'express';
+import type { JoinService } from '../../../services/join.js';
+import { joinRouter } from './join.js';
 import { promptsRouter, type PromptsRouterDeps } from './prompts.js';
 
 export interface PlayerRouterDeps {
   /** API 24 (BE-21). Mounted only when given: it needs Firestore and the BE-05 token check. */
   prompts?: PromptsRouterDeps | undefined;
+  /** API 20 (BE-10). Mounted only when given. */
+  join?: JoinService | undefined;
 }
 
 /**
@@ -12,6 +16,7 @@ export interface PlayerRouterDeps {
  */
 export function playerRouter(deps: PlayerRouterDeps = {}): Router {
   const router = Router();
+  if (deps.join) router.use(joinRouter(deps.join));
   if (deps.prompts) router.use(promptsRouter(deps.prompts));
   return router;
 }
