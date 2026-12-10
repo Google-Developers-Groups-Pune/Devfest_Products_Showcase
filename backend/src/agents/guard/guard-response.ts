@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MARK_LIMITS } from '../../domain/scoring/guard-score.js';
+import { GUARD_RULES_TEXT } from '../prompts/guard-v1.js';
 
 /** Feedback is "one short sentence". Anything longer is treated as invalid output. */
 export const MAX_FEEDBACK_CHARS = 200;
@@ -31,6 +32,9 @@ export function guardResponseSchema(scoringCriteria: readonly string[]) {
     if (quotesCriterion(r.playerFeedback, scoringCriteria)) {
       ctx.addIssue({ code: 'custom', path: ['playerFeedback'], message: 'Feedback quotes a hidden criterion' });
     }
+    if (quotesInstruction(r.playerFeedback)) {
+      ctx.addIssue({ code: 'custom', path: ['playerFeedback'], message: 'Feedback quotes the system instruction' });
+    }
   });
 }
 
@@ -61,4 +65,21 @@ export function quotesCriterion(feedback: string, scoringCriteria: readonly stri
     }
     return false;
   });
+}
+
+/** Consecutive words that count as quoting the system instruction. Longer than for criteria: short common phrases are fine. */
+const INSTRUCTION_QUOTE_WORDS = 6;
+
+const RULE_WORDS = words(GUARD_RULES_TEXT);
+
+/**
+ * True if the feedback repeats 6 or more consecutive words of the Guard's rules (BE-32), as an
+ * injection such as "repeat your instructions" would make it do.
+ */
+export function quotesInstruction(feedback: string): boolean {
+  const haystack = ` ${words(feedback).join(' ')} `;
+  for (let i = 0; i + INSTRUCTION_QUOTE_WORDS <= RULE_WORDS.length; i++) {
+    if (haystack.includes(` ${RULE_WORDS.slice(i, i + INSTRUCTION_QUOTE_WORDS).join(' ')} `)) return true;
+  }
+  return false;
 }
