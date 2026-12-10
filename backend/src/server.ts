@@ -8,12 +8,15 @@ import { systemClock } from './core/clock.js';
 import { createLogger } from './core/logger.js';
 import { createFirestore } from './data/firestore.js';
 import { createRepositories } from './data/repositories/index.js';
+import { requireJoinToken } from './http/middleware/auth.js';
 import { createRealtimeGateway } from './realtime/gateway.js';
 import type { PlayerConnectionStore, SocketAuthenticator } from './realtime/ports.js';
 import { firestoreControllerAuthStore, firestorePlayerAuthStore } from './services/auth-stores.js';
 import { ControllerAuthService } from './services/controller-auth.js';
 import { PlayerAuthService } from './services/player-auth.js';
+import { firestoreJoinStore } from './data/join-store.js';
 import { firestoreSessionStore } from './data/session-store.js';
+import { JoinService } from './services/join.js';
 import { SessionService } from './services/sessions.js';
 
 const env = loadEnv();
@@ -34,6 +37,17 @@ const controllerAuth = new ControllerAuthService(firestoreControllerAuthStore(re
   loggedOut: (tokenId) => realtime.emit.disconnectController(tokenId),
 });
 const playerAuth = new PlayerAuthService(firestorePlayerAuthStore(repos), tokens);
+// The emitter is only used on a join request, after listen(), like the hooks above.
+const join = new JoinService({
+  store: firestoreJoinStore(repos),
+  tokens,
+  logger,
+  emit: {
+    toController: (event, payload) => realtime.emit.toController(event, payload),
+    toDisplay: (event, payload) => realtime.emit.toDisplay(event, payload),
+    toPlayers: (sessionId, event, payload) => realtime.emit.toPlayers(sessionId, event, payload),
+  },
+});
 
 // The real Gemini agents need the GCP environment (BE-38), which is on hold. Until then the
 // server runs on the deterministic fakes (BE-14).
@@ -53,7 +67,16 @@ const sessions = new SessionService({
   },
 });
 
-const app = createApp({ clock: systemClock, logger, corsOrigins: origins, agentHealth, controllerAuth, sessions });
+const app = createApp({
+  clock: systemClock,
+  logger,
+  corsOrigins: origins,
+  agentHealth,
+  controllerAuth,
+  sessions,
+  join,
+  requireJoinToken: requireJoinToken(playerAuth),
+});
 const httpServer = createServer(app);
 
 const authenticator: SocketAuthenticator = {
