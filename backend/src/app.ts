@@ -9,6 +9,7 @@ import type { RoundDecisionService } from './services/round-decision.js';
 import type { RoundMonitorService } from './services/round-monitor.js';
 import type { RoundResultService } from './services/round-result.js';
 import type { SessionService } from './services/sessions.js';
+import type { TreasureService } from './services/treasure-review.js';
 import type { StartRoundService } from './services/start-round.js';
 import type { WinnersExportService } from './services/winners-export.js';
 import type { Clock } from './core/clock.js';
@@ -45,6 +46,8 @@ export interface AppDeps {
   results?: RoundResultService;
   /** Open session and dashboard hydrate, APIs 4 and 5 (BE-08). */
   sessions?: SessionService;
+  /** Treasure review, APIs 7 to 9 (BE-19). Optional until the server wires it. */
+  treasure?: TreasureService;
   /** Prompt intake, API 24 (BE-21). Optional until the server connects to Firestore and BE-05 lands. */
   prompts?: Omit<PromptsRouterDeps, 'clock' | 'throttle'>;
   /** Prompt throttle (BE-30). Built from `clock` when not given; pass one to read its counts. */
@@ -90,6 +93,7 @@ export function createApp(deps: AppDeps): Express {
       rounds: deps.rounds,
       results: deps.results,
       sessions: deps.sessions,
+      treasure: deps.treasure,
     }),
   );
   const promptThrottle = deps.promptThrottle ?? new SlidingWindowThrottle(deps.clock);

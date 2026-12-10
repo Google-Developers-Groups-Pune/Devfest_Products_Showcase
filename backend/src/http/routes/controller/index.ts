@@ -10,6 +10,7 @@ import type { RoundMonitorService } from '../../../services/round-monitor.js';
 import type { RoundResultService } from '../../../services/round-result.js';
 import type { SessionService } from '../../../services/sessions.js';
 import type { StartRoundService } from '../../../services/start-round.js';
+import type { TreasureService } from '../../../services/treasure-review.js';
 import type { WinnersExportService } from '../../../services/winners-export.js';
 import { agentHealthRouter } from './agent-health.js';
 import { eventRouter } from './event.js';
@@ -18,6 +19,7 @@ import { roundDecisionRouter } from './round-decision.js';
 import { roundResultRouter } from './round-result.js';
 import { sessionsRouter } from './sessions.js';
 import { startRoundRouter } from './start-round.js';
+import { treasureRouter } from './treasure.js';
 import { winnersRouter } from './winners.js';
 
 export interface ControllerRouterDeps {
@@ -40,6 +42,8 @@ export interface ControllerRouterDeps {
   results?: RoundResultService | undefined;
   /** APIs 4 and 5 (BE-08). Mounted only when given, like `winners`. */
   sessions?: SessionService | undefined;
+  /** APIs 7, 8 and 9 (BE-19). Mounted only when given, like `winners`. */
+  treasure?: TreasureService | undefined;
 }
 
 /**
@@ -54,6 +58,7 @@ export function controllerRouter(deps: ControllerRouterDeps): Router {
   router.use(requireController(deps.auth));
   router.use(agentHealthRouter(deps.agentHealth));
   if (deps.sessions) router.use(sessionsRouter(deps.sessions));
+  if (deps.treasure) router.use(treasureRouter(deps.treasure));
   if (deps.winners) router.use(winnersRouter(deps.winners));
   if (deps.monitor) router.use(roundMonitorRouter(deps.monitor));
   if (deps.audit) router.use(auditLogRouter(deps.audit));

@@ -5,6 +5,7 @@ import { currentContext } from '../core/request-context.js';
 import type { EventStatus, Shape } from '../data/types.js';
 import type { SessionPhase } from '../domain/state-machines/index.js';
 import type { RealtimeEmitter } from '../realtime/emitter.js';
+import type { ControllerTreasureView, TreasureService } from './treasure-review.js';
 
 /**
  * Open a session (API 4) and the Controller dashboard hydrate (API 5). BE-08.
@@ -70,8 +71,8 @@ export interface DashboardView {
     joinedCount: number;
   } | null;
   slots: ControllerSlotView[];
-  /** Filled in by BE-19 (treasure review). Null until then. */
-  treasure: null;
+  /** The session's treasure once READY or APPROVED, with a fresh 15-minute image URL (BE-19). */
+  treasure: ControllerTreasureView | null;
   round: {
     roundId: string;
     roundNumber: number;
@@ -178,6 +179,8 @@ export interface SessionServiceDeps {
   logger: Logger;
   /** Absent in tests that do not check sockets. */
   emit?: Pick<RealtimeEmitter, 'toController' | 'toDisplay' | 'toAll' | 'disconnectSession'> | undefined;
+  /** Fills the dashboard's treasure (BE-19). Absent: always null. */
+  treasure?: Pick<TreasureService, 'view'> | undefined;
 }
 
 export class SessionService {
@@ -264,7 +267,9 @@ export class SessionService {
 
   async dashboard(): Promise<DashboardView> {
     const now = this.deps.clock.now();
-    return { serverNow: now.toISOString(), ...(await this.deps.store.dashboard(now)) };
+    const view = await this.deps.store.dashboard(now);
+    const treasure = view.session && this.deps.treasure ? await this.deps.treasure.view(view.session.id) : null;
+    return { serverNow: now.toISOString(), ...view, treasure };
   }
 
   /** `session:closed` first, then the phones are disconnected: they keep the result until now (D30). */

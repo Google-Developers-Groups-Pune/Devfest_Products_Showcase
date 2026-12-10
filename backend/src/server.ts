@@ -16,8 +16,11 @@ import { ControllerAuthService } from './services/controller-auth.js';
 import { PlayerAuthService } from './services/player-auth.js';
 import { firestoreJoinStore } from './data/join-store.js';
 import { firestoreSessionStore } from './data/session-store.js';
+import { firestoreTreasureStore } from './data/treasure-store.js';
 import { JoinService } from './services/join.js';
 import { SessionService } from './services/sessions.js';
+import { MemoryImageStore, TreasureImageService } from './services/treasure-image.js';
+import { TreasureService } from './services/treasure-review.js';
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL);
@@ -54,6 +57,20 @@ const join = new JoinService({
 const agents = createFakeAgents();
 const agentHealth = new AgentHealthService(agents, systemClock);
 
+// Treasure review (BE-19). Images stay in memory until the private bucket exists (BE-38),
+// so their URLs only work inside this process.
+const treasure = new TreasureService({
+  store: firestoreTreasureStore(repos),
+  agents,
+  images: new TreasureImageService({ images: agents.image, filter: agents.filter, store: new MemoryImageStore(systemClock) }),
+  clock: systemClock,
+  logger,
+  emit: {
+    toController: (event, payload) => realtime.emit.toController(event, payload),
+    toAll: (sessionId, event, payload) => realtime.emit.toAll(sessionId, event, payload),
+  },
+});
+
 // `realtime` is created further down; the emitter is only used on requests, after listen().
 const sessions = new SessionService({
   store: firestoreSessionStore(repos),
@@ -65,6 +82,7 @@ const sessions = new SessionService({
     toAll: (sessionId, event, payload) => realtime.emit.toAll(sessionId, event, payload),
     disconnectSession: (sessionId) => realtime.emit.disconnectSession(sessionId),
   },
+  treasure,
 });
 
 const app = createApp({
@@ -74,6 +92,7 @@ const app = createApp({
   agentHealth,
   controllerAuth,
   sessions,
+  treasure,
   join,
   requireJoinToken: requireJoinToken(playerAuth),
 });

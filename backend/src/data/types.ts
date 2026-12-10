@@ -117,16 +117,43 @@ export interface PlayerDoc {
   nameReview?: 'PENDING' | 'APPROVED';
 }
 
-/** .../candidates/{candidateId}. PRD: TreasureCandidate. Exact content shape is owned by BE-16/BE-19. */
+/** Treasure candidate status (BE-19, contract `CandidateStatus`). A blocked try is never a status. */
+export const CANDIDATE_STATUSES = ['GENERATING', 'READY', 'FAILED', 'APPROVED', 'REJECTED'] as const;
+export type CandidateStatus = (typeof CANDIDATE_STATUSES)[number];
+
+/** Where treasure generation gave up (`treasure:failed`). */
+export type TreasureStage = 'TEXT' | 'FILTER' | 'IMAGE';
+
+/**
+ * .../candidates/{candidateId}. PRD: TreasureCandidate (BE-19).
+ * Created as GENERATING with empty content; filled in only once text and image both passed
+ * the filter. A blocked try is never written.
+ */
 export interface CandidateDoc {
-  /** What players may see once the round starts. */
+  /**
+   * What players may see once the round starts: `title`, `visibleBackstory` and
+   * `visibleLockObjective` (BE-16 names). Empty until READY.
+   */
   visible: Record<string, unknown>;
-  /** Hidden rubric. Never sent to players or the display. */
+  /** Hidden rubric `{ version, scoringCriteria }`. Never sent to players or the display. Empty until READY. */
   rubric: Record<string, unknown>;
+  /** ALLOWED only once text and image both passed the filter. Starts BLOCKED, so it fails closed. */
   contentCheck: 'ALLOWED' | 'BLOCKED';
   approval: 'PENDING' | 'APPROVED' | 'REJECTED';
+  /** Text model that wrote it. Empty until READY. */
   model: string;
   createdAt: Timestamp;
+  /** Lifecycle (BE-19). Older documents without it count as READY. */
+  status?: CandidateStatus;
+  /** Private bucket path of the stored image (BE-35). Null until READY. */
+  imagePath?: string | null;
+  /** Image model that drew it. */
+  imageModel?: string | null;
+  /** Set when FAILED. */
+  failure?: { stage: TreasureStage; retryable: boolean } | null;
+  readyAt?: Timestamp | null;
+  /** Set when the Controller approves or rejects it. Approved candidates never change again. */
+  decidedAt?: Timestamp | null;
 }
 
 /** .../rounds/{roundId}. PRD: Round. */
@@ -140,6 +167,10 @@ export interface RoundDoc {
   replacesRoundId: string | null;
   /** Last prompt sequence handed out. Only createPrompt changes it. */
   promptCounter: number;
+  /** Rubric version pinned when the treasure was approved (BE-19). */
+  rubricVersion?: string;
+  /** Image path pinned when the treasure was approved (BE-19). */
+  imagePath?: string;
 }
 
 /** .../prompts/{promptId}. PRD: PromptSubmission. rawText is deleted at closure. */
