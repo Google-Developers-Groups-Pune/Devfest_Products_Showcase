@@ -8,6 +8,8 @@ export interface PromptsRouterDeps {
   clock: Clock;
   /** BE-05 `requirePlayer`: checks the token and sets `res.locals.player`. */
   requirePlayer: RequestHandler;
+  /** BE-30 `throttlePrompts`: 5 prompts per second per player. Runs after the token check. */
+  throttle: RequestHandler;
 }
 
 interface PromptLocals {
@@ -27,7 +29,7 @@ export function promptsRouter(deps: PromptsRouterDeps): Router {
     (res.locals as PromptLocals).receivedAt = deps.clock.now();
     next();
   };
-  router.post('/prompts', stampReceivedAt, deps.requirePlayer, async (req, res) => {
+  router.post('/prompts', stampReceivedAt, deps.requirePlayer, deps.throttle, async (req, res) => {
     const { receivedAt, player } = res.locals as PromptLocals;
     if (!receivedAt || !player) throw new AppError(401, 'UNAUTHENTICATED', 'Please join again.');
     const body = req.body as { text?: unknown } | undefined;

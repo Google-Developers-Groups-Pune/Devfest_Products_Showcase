@@ -19,10 +19,13 @@ import { firestorePlayerConnectionStore } from './data/player-connection-store.j
 import { firestoreRejoinStore } from './data/rejoin-store.js';
 import { firestoreSessionStore } from './data/session-store.js';
 import { firestoreStateStore } from './data/state-store.js';
+import { firestoreTreasureStore } from './data/treasure-store.js';
 import { JoinService } from './services/join.js';
 import { RejoinService } from './services/rejoin.js';
 import { SessionService } from './services/sessions.js';
 import { StateService } from './services/state.js';
+import { MemoryImageStore, TreasureImageService } from './services/treasure-image.js';
+import { TreasureService } from './services/treasure-review.js';
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL);
@@ -66,6 +69,20 @@ const rejoin = new RejoinService({
 const agents = createFakeAgents();
 const agentHealth = new AgentHealthService(agents, systemClock);
 
+// Treasure review (BE-19). Images stay in memory until the private bucket exists (BE-38),
+// so their URLs only work inside this process.
+const treasure = new TreasureService({
+  store: firestoreTreasureStore(repos),
+  agents,
+  images: new TreasureImageService({ images: agents.image, filter: agents.filter, store: new MemoryImageStore(systemClock) }),
+  clock: systemClock,
+  logger,
+  emit: {
+    toController: (event, payload) => realtime.emit.toController(event, payload),
+    toAll: (sessionId, event, payload) => realtime.emit.toAll(sessionId, event, payload),
+  },
+});
+
 // `realtime` is created further down; the emitter is only used on requests, after listen().
 const sessions = new SessionService({
   store: firestoreSessionStore(repos),
@@ -77,6 +94,7 @@ const sessions = new SessionService({
     toAll: (sessionId, event, payload) => realtime.emit.toAll(sessionId, event, payload),
     disconnectSession: (sessionId) => realtime.emit.disconnectSession(sessionId),
   },
+  treasure,
 });
 
 // Hydrate calls (BE-13). No treasure image signing until the GCP environment (BE-38) is on,
@@ -95,6 +113,7 @@ const app = createApp({
   agentHealth,
   controllerAuth,
   sessions,
+  treasure,
   join,
   requireJoinToken: requireJoinToken(playerAuth),
   rejoin,

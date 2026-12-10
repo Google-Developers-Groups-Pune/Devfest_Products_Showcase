@@ -2331,6 +2331,23 @@ paths:
                   $ref: "#/components/examples/PROMPT_EMPTY"
                 PROMPT_TOO_LONG:
                   $ref: "#/components/examples/PROMPT_TOO_LONG"
+        "429":
+          description: "`TOO_MANY_ATTEMPTS`: more than 5 prompts in one second (BE-30). Wait for `Retry-After` seconds, then send again with the same `Idempotency-Key`."
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/X-Correlation-Id"
+            Retry-After:
+              description: Seconds to wait before sending again.
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                TOO_MANY_ATTEMPTS:
+                  $ref: "#/components/examples/TOO_MANY_ATTEMPTS"
   /api/player/prompts/{id}:
     get:
       operationId: getPromptStatus
