@@ -5,6 +5,7 @@ import type { AgentHealthService } from './agents/health.js';
 import type { AuditLogService } from './services/audit-log.js';
 import type { EventCloseService } from './services/event-close.js';
 import type { JoinService } from './services/join.js';
+import type { RejoinService } from './services/rejoin.js';
 import type { RoundDecisionService } from './services/round-decision.js';
 import type { RoundMonitorService } from './services/round-monitor.js';
 import type { RoundResultService } from './services/round-result.js';
@@ -50,6 +51,8 @@ export interface AppDeps {
   join?: JoinService;
   /** BE-05 join token check for API 21 (BE-11). With `join`, mounts `POST /api/player/join`. */
   requireJoinToken?: RequestHandler;
+  /** Rejoin, API 22 (BE-12). */
+  rejoin?: RejoinService;
   /** Controller login and the token check in front of every Controller route but login (BE-05). */
   controllerAuth: ControllerAuth;
 }
@@ -89,7 +92,7 @@ export function createApp(deps: AppDeps): Express {
       sessions: deps.sessions,
     }),
   );
-  app.use('/api/player', playerRouter({ prompts: deps.prompts && { ...deps.prompts, clock: deps.clock }, join: deps.join, requireJoinToken: deps.requireJoinToken }));
+  app.use('/api/player', playerRouter({ prompts: deps.prompts && { ...deps.prompts, clock: deps.clock }, join: deps.join, requireJoinToken: deps.requireJoinToken, rejoin: deps.rejoin }));
   app.use('/api/display', displayRouter());
 
   app.use(notFound());

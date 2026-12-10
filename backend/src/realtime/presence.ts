@@ -60,7 +60,7 @@ export class PresenceTracker {
 
   private async record(player: PlayerIdentity, connection: Connection): Promise<void> {
     try {
-      const info = await this.store.recordConnection(player.playerId, connection);
+      const info = await this.store.recordConnection(player, connection);
       if (!info?.inActiveSession) return;
       this.emitter.toAll(player.sessionId, 'player:connection', {
         slotNumber: info.slotNumber,

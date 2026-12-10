@@ -17,6 +17,8 @@ export interface ControllerIdentity {
 export interface PlayerIdentity {
   playerId: string;
   sessionId: string;
+  /** The event day. Set by the real token check (BE-12 needs it to find the player doc). */
+  eventId?: string;
   /** Token ID, checked against `player.activeTokenId`. Used to kick this socket on rejoin. */
   tokenId: string;
 }
@@ -58,5 +60,5 @@ export interface PlayerConnectionInfo {
  */
 export interface PlayerConnectionStore {
   /** Persists the change. Returns null if the player no longer exists (nothing is emitted). */
-  recordConnection(playerId: string, connection: Connection): Promise<PlayerConnectionInfo | null>;
+  recordConnection(player: PlayerIdentity, connection: Connection): Promise<PlayerConnectionInfo | null>;
 }
