@@ -99,6 +99,10 @@ flutter:
       fonts:
         - asset: assets/fonts/GoogleSansCode.ttf
 
+  # FE-31: the guard's face animations (Microsoft Fluent 3D emoji, MIT).
+  assets:
+    - assets/emoji/
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

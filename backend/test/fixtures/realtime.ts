@@ -54,7 +54,7 @@ export class FakeSocketAuthenticator implements SocketAuthenticator {
   }
 }
 
-/** Player data standing in for BE-03 / BE-12. Records every change it is asked to store. */
+/** Player data standing in for BE-03 / BE-12 (the real one is `firestorePlayerConnectionStore`). Records every change it is asked to store. */
 export class FakePlayerConnectionStore implements PlayerConnectionStore {
   readonly players = new Map<string, PlayerConnectionInfo>();
   readonly recorded: { playerId: string; connection: Connection }[] = [];
@@ -63,7 +63,7 @@ export class FakePlayerConnectionStore implements PlayerConnectionStore {
     this.players.set(playerId, info);
   }
 
-  recordConnection(playerId: string, connection: Connection): Promise<PlayerConnectionInfo | null> {
+  recordConnection({ playerId }: PlayerIdentity, connection: Connection): Promise<PlayerConnectionInfo | null> {
     this.recorded.push({ playerId, connection });
     return Promise.resolve(this.players.get(playerId) ?? null);
   }

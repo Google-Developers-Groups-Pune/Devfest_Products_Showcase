@@ -8,17 +8,22 @@ import { systemClock } from './core/clock.js';
 import { createLogger } from './core/logger.js';
 import { createFirestore } from './data/firestore.js';
 import { createRepositories } from './data/repositories/index.js';
-import { requireJoinToken } from './http/middleware/auth.js';
+import { requireJoinToken, requirePlayer } from './http/middleware/auth.js';
 import { createRealtimeGateway } from './realtime/gateway.js';
 import type { PlayerConnectionStore, SocketAuthenticator } from './realtime/ports.js';
 import { firestoreControllerAuthStore, firestorePlayerAuthStore } from './services/auth-stores.js';
 import { ControllerAuthService } from './services/controller-auth.js';
 import { PlayerAuthService } from './services/player-auth.js';
 import { firestoreJoinStore } from './data/join-store.js';
+import { firestorePlayerConnectionStore } from './data/player-connection-store.js';
+import { firestoreRejoinStore } from './data/rejoin-store.js';
 import { firestoreSessionStore } from './data/session-store.js';
+import { firestoreStateStore } from './data/state-store.js';
 import { firestoreTreasureStore } from './data/treasure-store.js';
 import { JoinService } from './services/join.js';
+import { RejoinService } from './services/rejoin.js';
 import { SessionService } from './services/sessions.js';
+import { StateService } from './services/state.js';
 import { MemoryImageStore, TreasureImageService } from './services/treasure-image.js';
 import { TreasureService } from './services/treasure-review.js';
 
@@ -50,6 +55,13 @@ const join = new JoinService({
     toDisplay: (event, payload) => realtime.emit.toDisplay(event, payload),
     toPlayers: (sessionId, event, payload) => realtime.emit.toPlayers(sessionId, event, payload),
   },
+});
+// Kicks the old device on a rejoin. Like the hooks above, only used on requests after listen().
+const rejoin = new RejoinService({
+  store: firestoreRejoinStore(repos),
+  tokens,
+  logger,
+  emit: { kickPlayer: (tokenId, event, payload) => realtime.emit.kickPlayer(tokenId, event, payload) },
 });
 
 // The real Gemini agents need the GCP environment (BE-38), which is on hold. Until then the
@@ -85,6 +97,15 @@ const sessions = new SessionService({
   treasure,
 });
 
+// Hydrate calls (BE-13). No treasure image signing until the GCP environment (BE-38) is on,
+// so `treasure` stays null until then.
+const state = new StateService({
+  store: firestoreStateStore(repos),
+  clock: systemClock,
+  logger,
+  joinUrl: env.JOIN_URL ?? env.APP_DOMAIN ?? '',
+});
+
 const app = createApp({
   clock: systemClock,
   logger,
@@ -95,6 +116,9 @@ const app = createApp({
   treasure,
   join,
   requireJoinToken: requireJoinToken(playerAuth),
+  rejoin,
+  state,
+  requirePlayer: requirePlayer(playerAuth),
 });
 const httpServer = createServer(app);
 
@@ -104,12 +128,11 @@ const authenticator: SocketAuthenticator = {
     return { controllerId, tokenId, expiresAt };
   },
   authenticatePlayer: async (token) => {
-    const { playerId, sessionId, tokenId } = await playerAuth.authenticate(token);
-    return { playerId, sessionId, tokenId };
+    const { playerId, sessionId, tokenId, eventId } = await playerAuth.authenticate(token);
+    return { playerId, sessionId, tokenId, eventId };
   },
 };
-// Until BE-12 lands, connection changes are not stored.
-const connectionStore: PlayerConnectionStore = { recordConnection: () => Promise.resolve(null) };
+const connectionStore: PlayerConnectionStore = firestorePlayerConnectionStore(repos);
 
 const realtime = createRealtimeGateway(httpServer, {
   corsOrigins: origins,

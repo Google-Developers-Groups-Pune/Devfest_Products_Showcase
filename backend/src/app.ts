@@ -5,10 +5,12 @@ import type { AgentHealthService } from './agents/health.js';
 import type { AuditLogService } from './services/audit-log.js';
 import type { EventCloseService } from './services/event-close.js';
 import type { JoinService } from './services/join.js';
+import type { RejoinService } from './services/rejoin.js';
 import type { RoundDecisionService } from './services/round-decision.js';
 import type { RoundMonitorService } from './services/round-monitor.js';
 import type { RoundResultService } from './services/round-result.js';
 import type { SessionService } from './services/sessions.js';
+import type { StateService } from './services/state.js';
 import type { TreasureService } from './services/treasure-review.js';
 import type { StartRoundService } from './services/start-round.js';
 import type { WinnersExportService } from './services/winners-export.js';
@@ -56,6 +58,12 @@ export interface AppDeps {
   join?: JoinService;
   /** BE-05 join token check for API 21 (BE-11). With `join`, mounts `POST /api/player/join`. */
   requireJoinToken?: RequestHandler;
+  /** Rejoin, API 22 (BE-12). */
+  rejoin?: RejoinService;
+  /** Hydrate calls, APIs 23 and 27 (BE-13), and the phone reads, APIs 25 and 26 (BE-23). The player APIs also need `requirePlayer`. */
+  state?: StateService;
+  /** BE-05 player token check, for API 23. */
+  requirePlayer?: RequestHandler;
   /** Controller login and the token check in front of every Controller route but login (BE-05). */
   controllerAuth: ControllerAuth;
 }
@@ -107,9 +115,11 @@ export function createApp(deps: AppDeps): Express {
       },
       join: deps.join,
       requireJoinToken: deps.requireJoinToken,
+      rejoin: deps.rejoin,
+      me: deps.state && deps.requirePlayer && { state: deps.state, requirePlayer: deps.requirePlayer },
     }),
   );
-  app.use('/api/display', displayRouter());
+  app.use('/api/display', displayRouter(deps.state));
 
   app.use(notFound());
   app.use(errorHandler(deps.logger));
