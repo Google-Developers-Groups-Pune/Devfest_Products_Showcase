@@ -25,6 +25,18 @@ export function emulatorFirestore(): Firestore {
   return getFirestore(app);
 }
 
+/**
+ * A Firestore emulator database of its own, under a fresh demo project ID. For tests that read
+ * "the current event day" or other whole collections, so data from tests running at the same
+ * time never mixes in. Call `close()` when done.
+ */
+export function isolatedFirestore(): { db: Firestore; close: () => Promise<void> } {
+  process.env.METADATA_SERVER_DETECTION ??= 'none';
+  const name = `isolated-${randomUUID()}`;
+  const app = initializeApp({ projectId: `demo-${randomUUID().slice(0, 8)}` }, name);
+  return { db: getFirestore(app), close: () => deleteApp(app) };
+}
+
 export async function closeEmulatorFirestore(): Promise<void> {
   await Promise.all(getApps().map((app) => deleteApp(app)));
 }

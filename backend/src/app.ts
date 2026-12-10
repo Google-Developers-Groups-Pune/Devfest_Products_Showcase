@@ -1,11 +1,14 @@
 import cors from 'cors';
-import express, { type Express } from 'express';
+import express, { type Express, type RequestHandler } from 'express';
 import type { Logger } from 'pino';
 import type { AgentHealthService } from './agents/health.js';
 import type { AuditLogService } from './services/audit-log.js';
 import type { EventCloseService } from './services/event-close.js';
+import type { JoinService } from './services/join.js';
+import type { RoundDecisionService } from './services/round-decision.js';
 import type { RoundMonitorService } from './services/round-monitor.js';
 import type { RoundResultService } from './services/round-result.js';
+import type { SessionService } from './services/sessions.js';
 import type { StartRoundService } from './services/start-round.js';
 import type { WinnersExportService } from './services/winners-export.js';
 import type { Clock } from './core/clock.js';
@@ -17,6 +20,7 @@ import { displayRouter } from './http/routes/display/index.js';
 import { healthRouter } from './http/routes/health.js';
 import { playerRouter } from './http/routes/player/index.js';
 import type { PromptsRouterDeps } from './http/routes/player/prompts.js';
+import type { ControllerAuth } from './services/controller-auth.js';
 
 export interface AppDeps {
   clock: Clock;
@@ -27,6 +31,8 @@ export interface AppDeps {
   agentHealth: AgentHealthService;
   /** Winners CSV, API 15 (BE-28). Optional until the server connects to Firestore. */
   winners?: WinnersExportService;
+  /** Confirm and discard, APIs 13 and 14 (BE-25). Optional until the server connects to Firestore. */
+  decisions?: RoundDecisionService;
   /** Live monitor, API 11 (BE-26). Optional until the server connects to Firestore. */
   monitor?: RoundMonitorService;
   /** Audit log, API 19 (BE-26). Optional until the server connects to Firestore. */
@@ -37,17 +43,23 @@ export interface AppDeps {
   rounds?: StartRoundService;
   /** Round result, API 12 (BE-24). Optional until the server connects to Firestore. */
   results?: RoundResultService;
+  /** Open session and dashboard hydrate, APIs 4 and 5 (BE-08). */
+  sessions?: SessionService;
   /** Prompt intake, API 24 (BE-21). Optional until the server connects to Firestore and BE-05 lands. */
-  prompts?: Omit<PromptsRouterDeps, 'clock' | 'throttle'>;
-  /** Prompt throttle (BE-30). Built from `clock` when not given; pass one to read its counts. */
-  promptThrottle?: SlidingWindowThrottle;
+  prompts?: Omit<PromptsRouterDeps, 'clock'>;
+  /** Join code check, API 20 (BE-10). */
+  join?: JoinService;
+  /** BE-05 join token check for API 21 (BE-11). With `join`, mounts `POST /api/player/join`. */
+  requireJoinToken?: RequestHandler;
+  /** Controller login and the token check in front of every Controller route but login (BE-05). */
+  controllerAuth: ControllerAuth;
 }
 
 export function createApp(deps: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
-  // Lets req.ip use X-Forwarded-For from one proxy hop. Before relying on req.ip
-  // for per-IP rate limits (BE-12), confirm the hop count on Cloud Run (BE-38).
+  // Lets req.ip use X-Forwarded-For from one proxy hop. The login limit (BE-05) and
+  // rejoin limit (BE-12) are per IP: confirm the hop count on Cloud Run (BE-38).
   app.set('trust proxy', 1);
 
   app.use(correlationId());
@@ -66,26 +78,19 @@ export function createApp(deps: AppDeps): Express {
   app.use(
     '/api/controller',
     controllerRouter({
+      auth: deps.controllerAuth,
       agentHealth: deps.agentHealth,
       winners: deps.winners,
+      decisions: deps.decisions,
       monitor: deps.monitor,
       audit: deps.audit,
       events: deps.events,
       rounds: deps.rounds,
       results: deps.results,
+      sessions: deps.sessions,
     }),
   );
-  const promptThrottle = deps.promptThrottle ?? new SlidingWindowThrottle(deps.clock);
-  app.use(
-    '/api/player',
-    playerRouter({
-      prompts: deps.prompts && {
-        ...deps.prompts,
-        clock: deps.clock,
-        throttle: throttlePrompts(promptThrottle, deps.logger),
-      },
-    }),
-  );
+  app.use('/api/player', playerRouter({ prompts: deps.prompts && { ...deps.prompts, clock: deps.clock }, join: deps.join, requireJoinToken: deps.requireJoinToken }));
   app.use('/api/display', displayRouter());
 
   app.use(notFound());

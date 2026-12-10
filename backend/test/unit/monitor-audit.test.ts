@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createFakeAgents } from '../../src/agents/fakes/index.js';
 import { AgentHealthService } from '../../src/agents/health.js';
 import { createApp } from '../../src/app.js';
+import { signedInControllerAuth } from '../fixtures/auth.js';
 import { FakeClock } from '../../src/core/clock.js';
 import { firestoreAuditStore } from '../../src/data/audit-store.js';
 import { firestoreMonitorStore, type MonitorRepos } from '../../src/data/monitor-store.js';
@@ -338,7 +339,8 @@ describe('firestoreAuditStore', () => {
 describe('APIs 11 and 19', () => {
   const clock = new FakeClock('2026-12-05T10:00:41.000Z');
   const app = createApp({
-    clock,
+        controllerAuth: signedInControllerAuth(),
+clock,
     logger: pino({ level: 'silent' }),
     corsOrigins: [],
     agentHealth: new AgentHealthService(createFakeAgents(), clock),
