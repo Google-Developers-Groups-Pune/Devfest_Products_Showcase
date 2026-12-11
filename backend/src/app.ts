@@ -1,5 +1,5 @@
 import cors from 'cors';
-import express, { type Express, type RequestHandler } from 'express';
+import express, { type Express, type RequestHandler, type Router } from 'express';
 import type { Logger } from 'pino';
 import type { AgentHealthService } from './agents/health.js';
 import type { AuditLogService } from './services/audit-log.js';
@@ -69,6 +69,8 @@ export interface AppDeps {
   requirePlayer?: RequestHandler;
   /** Controller login and the token check in front of every Controller route but login (BE-05). */
   controllerAuth: ControllerAuth;
+  /** Development only: serves treasure images when there is no bucket. */
+  localImages?: Router | undefined;
 }
 
 export function createApp(deps: AppDeps): Express {
@@ -91,6 +93,7 @@ export function createApp(deps: AppDeps): Express {
   app.use(express.json({ limit: '32kb' }));
 
   app.use(healthRouter());
+  if (deps.localImages) app.use(deps.localImages);
   app.use(
     '/api/controller',
     controllerRouter({

@@ -127,6 +127,11 @@ export class ScoringPipeline implements PromptQueue {
     this.drain();
   }
 
+  /** Drops prompts not yet started, when the event day closes (BE-29). Those running finish. */
+  clear(): void {
+    for (const prompt of this.waiting.splice(0)) this.inFlight.delete(prompt.promptId);
+  }
+
   /** On process start: re-queues every prompt that is not in a final state. */
   async recover(): Promise<number> {
     const unfinished = await this.deps.store.listUnfinished();
