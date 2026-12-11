@@ -15,12 +15,14 @@ import { firestoreControllerAuthStore, firestorePlayerAuthStore } from './servic
 import { ControllerAuthService } from './services/controller-auth.js';
 import { PlayerAuthService } from './services/player-auth.js';
 import { firestoreJoinStore } from './data/join-store.js';
+import { firestoreNameReviewStore } from './data/name-review-store.js';
 import { firestorePlayerConnectionStore } from './data/player-connection-store.js';
 import { firestoreRejoinStore } from './data/rejoin-store.js';
 import { firestoreSessionStore } from './data/session-store.js';
 import { firestoreStateStore } from './data/state-store.js';
 import { firestoreTreasureStore } from './data/treasure-store.js';
 import { JoinService } from './services/join.js';
+import { NameReviewService } from './services/name-review.js';
 import { RejoinService } from './services/rejoin.js';
 import { SessionService } from './services/sessions.js';
 import { StateService } from './services/state.js';
@@ -97,6 +99,17 @@ const sessions = new SessionService({
   treasure,
 });
 
+// Controller name review (BE-39). Like the hooks above, `realtime` is only used on requests.
+const nameReview = new NameReviewService({
+  store: firestoreNameReviewStore(repos),
+  clock: systemClock,
+  logger,
+  emit: {
+    toDisplay: (event, payload) => realtime.emit.toDisplay(event, payload),
+    toPlayers: (sessionId, event, payload) => realtime.emit.toPlayers(sessionId, event, payload),
+  },
+});
+
 // Hydrate calls (BE-13). No treasure image signing until the GCP environment (BE-38) is on,
 // so `treasure` stays null until then.
 const state = new StateService({
@@ -114,6 +127,7 @@ const app = createApp({
   controllerAuth,
   sessions,
   treasure,
+  nameReview,
   join,
   requireJoinToken: requireJoinToken(playerAuth),
   rejoin,

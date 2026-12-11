@@ -16,6 +16,8 @@ export interface StartRoundContext {
   phase: SessionPhase;
   capacity: number;
   playerIds: string[];
+  /** True if the Controller has approved every joined player's name (BE-39, D16). */
+  namesReviewed: boolean;
   /** The session's one round (D5), or null if none was created. */
   round: { roundId: string; durationSeconds: number; candidateId: string } | null;
   /** The round's treasure, or null if it is missing. Only the player-visible part, never the rubric. */
@@ -117,7 +119,11 @@ export class StartRoundService {
     if (!allReady) {
       throw new AppError(409, 'PLAYERS_NOT_READY', 'Every player must be joined and connected before the round starts.');
     }
-    // TODO(BE-39): 409 NAMES_NOT_REVIEWED until every name is approved.
+    // Approval is never undone and every slot is taken by now, so this cannot change before
+    // the start is committed.
+    if (!ctx.namesReviewed) {
+      throw new AppError(409, 'NAMES_NOT_REVIEWED', 'Review every player name before starting the round.');
+    }
     const health = await this.deps.agentHealth.check();
     if (!health.allHealthy) {
       throw new AppError(503, 'AGENTS_UNAVAILABLE', 'An AI agent is down. Try again in a minute.');

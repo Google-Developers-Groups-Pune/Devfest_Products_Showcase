@@ -111,11 +111,11 @@ export function namesRevealed(session: SessionDoc, players: readonly PlayerDoc[]
   return players.length >= session.capacity && players.every((player) => player.nameReview === 'APPROVED');
 }
 
-function sortedPlayers(s: SessionSnapshot) {
+function sortedPlayers(s: Pick<SessionSnapshot, 'players'>) {
   return [...s.players].sort((a, b) => a.data.slotNumber - b.data.slotNumber);
 }
 
-function shapeOf(s: SessionSnapshot, slot: number): Shape {
+function shapeOf(s: Pick<SessionSnapshot, 'shapes'>, slot: number): Shape {
   return s.shapes.get(slot) ?? 'BLUE_CIRCLE';
 }
 
@@ -141,7 +141,8 @@ function treasureView(s: SessionSnapshot, imageUrl: string | null): TreasureView
   };
 }
 
-function publicPlayers(s: SessionSnapshot): PublicPlayer[] {
+/** The public player list: API 23 `players` and `players:revealed` (BE-39). Empty until revealed. */
+export function publicPlayers(s: Pick<SessionSnapshot, 'session' | 'shapes' | 'players'>): PublicPlayer[] {
   if (!namesRevealed(s.session.data, s.players.map((p) => p.data))) return [];
   return sortedPlayers(s).map(({ data }) => ({
     slotNumber: slotNumber(data.slotNumber),

@@ -5,6 +5,7 @@ import { requireController } from '../../middleware/auth.js';
 import { controllerAuthRouter } from './auth.js';
 import type { AuditLogService } from '../../../services/audit-log.js';
 import type { EventCloseService } from '../../../services/event-close.js';
+import type { NameReviewService } from '../../../services/name-review.js';
 import type { RoundDecisionService } from '../../../services/round-decision.js';
 import type { RoundMonitorService } from '../../../services/round-monitor.js';
 import type { RoundResultService } from '../../../services/round-result.js';
@@ -15,6 +16,7 @@ import type { WinnersExportService } from '../../../services/winners-export.js';
 import { agentHealthRouter } from './agent-health.js';
 import { eventRouter } from './event.js';
 import { auditLogRouter, roundMonitorRouter } from './monitor.js';
+import { nameReviewRouter } from './name-review.js';
 import { roundDecisionRouter } from './round-decision.js';
 import { roundResultRouter } from './round-result.js';
 import { sessionsRouter } from './sessions.js';
@@ -44,6 +46,8 @@ export interface ControllerRouterDeps {
   sessions?: SessionService | undefined;
   /** APIs 7, 8 and 9 (BE-19). Mounted only when given, like `winners`. */
   treasure?: TreasureService | undefined;
+  /** API 30 (BE-39). Mounted only when given, like `winners`. */
+  nameReview?: NameReviewService | undefined;
 }
 
 /**
@@ -59,6 +63,7 @@ export function controllerRouter(deps: ControllerRouterDeps): Router {
   router.use(agentHealthRouter(deps.agentHealth));
   if (deps.sessions) router.use(sessionsRouter(deps.sessions));
   if (deps.treasure) router.use(treasureRouter(deps.treasure));
+  if (deps.nameReview) router.use(nameReviewRouter(deps.nameReview));
   if (deps.winners) router.use(winnersRouter(deps.winners));
   if (deps.monitor) router.use(roundMonitorRouter(deps.monitor));
   if (deps.audit) router.use(auditLogRouter(deps.audit));
