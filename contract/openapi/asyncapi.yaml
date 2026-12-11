@@ -450,7 +450,7 @@ components:
     playersRevealed:
       name: players:revealed
       title: All names approved
-      summary: "Audience: display, players. Sent once, when the last name is approved."
+      summary: "Audience: display, players. Sent when the last name is approved, and again only if a later rename changes a label."
       x-owner:
         story: BE-39
         engineer: Shreya

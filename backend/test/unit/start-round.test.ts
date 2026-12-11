@@ -25,6 +25,7 @@ class MemoryRoundStore implements RoundStore {
   ctx: Omit<StartRoundContext, 'phase'> = {
     capacity: 5,
     playerIds: ['p1', 'p2', 'p3', 'p4', 'p5'],
+    namesReviewed: true,
     round: { roundId: 'rnd_1', durationSeconds: 90, candidateId: 'cnd_1' },
     treasure: {
       approved: true,
@@ -290,6 +291,15 @@ describe('round end', () => {
     s.timer.arm({ sessionId: 'ses_1', roundId: 'rnd_1', roundEndAt: new Date(START) });
     await vi.advanceTimersByTimeAsync(0);
     expect(emitted).toEqual([]);
+  });
+});
+
+describe('StartRoundService.start name review (BE-39)', () => {
+  it('refuses with 409 NAMES_NOT_REVIEWED until every name is approved, changing nothing', async () => {
+    store.ctx.namesReviewed = false;
+    await expect(service().start('ses_1')).rejects.toMatchObject({ status: 409, code: 'NAMES_NOT_REVIEWED' });
+    expect(store.phase).toBe('READY');
+    expect(log).toEqual([]);
   });
 });
 

@@ -1,10 +1,11 @@
 import cors from 'cors';
-import express, { type Express, type RequestHandler } from 'express';
+import express, { type Express, type RequestHandler, type Router } from 'express';
 import type { Logger } from 'pino';
 import type { AgentHealthService } from './agents/health.js';
 import type { AuditLogService } from './services/audit-log.js';
 import type { EventCloseService } from './services/event-close.js';
 import type { JoinService } from './services/join.js';
+import type { NameReviewService } from './services/name-review.js';
 import type { RejoinService } from './services/rejoin.js';
 import type { RoundDecisionService } from './services/round-decision.js';
 import type { RoundMonitorService } from './services/round-monitor.js';
@@ -50,6 +51,8 @@ export interface AppDeps {
   sessions?: SessionService;
   /** Treasure review, APIs 7 to 9 (BE-19). Optional until the server wires it. */
   treasure?: TreasureService;
+  /** Controller name review, API 30 (BE-39). */
+  nameReview?: NameReviewService;
   /** Prompt intake, API 24 (BE-21). Optional until the server connects to Firestore and BE-05 lands. */
   prompts?: Omit<PromptsRouterDeps, 'clock' | 'throttle'>;
   /** Prompt throttle (BE-30). Built from `clock` when not given; pass one to read its counts. */
@@ -66,6 +69,8 @@ export interface AppDeps {
   requirePlayer?: RequestHandler;
   /** Controller login and the token check in front of every Controller route but login (BE-05). */
   controllerAuth: ControllerAuth;
+  /** Development only: serves treasure images when there is no bucket. */
+  localImages?: Router | undefined;
 }
 
 export function createApp(deps: AppDeps): Express {
@@ -88,6 +93,7 @@ export function createApp(deps: AppDeps): Express {
   app.use(express.json({ limit: '32kb' }));
 
   app.use(healthRouter());
+  if (deps.localImages) app.use(deps.localImages);
   app.use(
     '/api/controller',
     controllerRouter({
@@ -102,6 +108,7 @@ export function createApp(deps: AppDeps): Express {
       results: deps.results,
       sessions: deps.sessions,
       treasure: deps.treasure,
+      nameReview: deps.nameReview,
     }),
   );
   const promptThrottle = deps.promptThrottle ?? new SlidingWindowThrottle(deps.clock);

@@ -31,6 +31,7 @@ async function seedReadySession() {
       state: 'LOBBY',
       connection: 'CONNECTED',
       activeTokenId: null,
+      nameReview: 'APPROVED',
     };
     await repos.players(session).create(`ply_${slot}`, player);
   }
@@ -53,6 +54,7 @@ describeWithEmulator('firestoreRoundStore (emulator)', { timeout: 30_000 }, () =
       phase: 'READY',
       capacity: 5,
       playerIds: ['ply_1', 'ply_2', 'ply_3', 'ply_4', 'ply_5'],
+      namesReviewed: true,
       round: { roundId: 'round-1', durationSeconds: 90, candidateId: 'candidate-1' },
       treasure: {
         approved: true,
@@ -64,6 +66,12 @@ describeWithEmulator('firestoreRoundStore (emulator)', { timeout: 30_000 }, () =
     });
     expect(JSON.stringify(ctx)).not.toContain('scoringCriteria');
     expect(await store.loadStart('nope')).toBeUndefined();
+  });
+
+  it('reports names as not reviewed while any name is pending or unmarked (BE-39)', async () => {
+    const { store, repos, session } = await seedReadySession();
+    await repos.players(session).update('ply_3', { nameReview: 'PENDING' });
+    expect((await store.loadStart(session.sessionId))?.namesReviewed).toBe(false);
   });
 
   it('starts in one transaction: PLAYING, players PLAYING, round times stored', async () => {

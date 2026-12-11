@@ -2832,7 +2832,8 @@ paths:
         everywhere,
 
         including the CSV, and goes through the same label collision rule as join. When the last name is approved,
-        `players:revealed` is emitted.
+        `players:revealed` is emitted. It is emitted again only if a name replaced after that changes a public label.
+        Repeating a call that has nothing left to change returns 200 and does nothing.
       tags:
         - Controller
       x-api: 30

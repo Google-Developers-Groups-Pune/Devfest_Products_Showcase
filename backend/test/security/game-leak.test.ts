@@ -95,6 +95,7 @@ describeWithEmulator('BE-32: nothing private reaches a phone, the display or the
         state: 'LOBBY',
         connection: 'CONNECTED',
         activeTokenId: `tok_${i}`,
+        nameReview: 'APPROVED',
       });
     }
 

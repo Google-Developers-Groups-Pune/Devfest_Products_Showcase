@@ -55,6 +55,7 @@ export function firestoreRoundStore(repos: RoundStoreRepos, eventId: string): Ro
         phase: session.phase,
         capacity: session.capacity,
         playerIds: players.map(({ id }) => id),
+        namesReviewed: players.every(({ data }) => data.nameReview === 'APPROVED'),
         round: round
           ? { roundId: round.id, durationSeconds: round.data.roundDurationSeconds, candidateId: round.data.candidateId }
           : null,
