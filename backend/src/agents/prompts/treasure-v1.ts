@@ -28,7 +28,7 @@ export const TREASURE_LIMITS = {
   backstory: 280,
   objective: 140,
   criterion: 120,
-  imagePrompt: 400,
+  imagePrompt: 500,
 } as const;
 
 /**
@@ -89,8 +89,8 @@ manners."
 - visibleBackstory: 1 or 2 short sentences. Say who guards what, and one thing the guard
   loves or hates, as a hint for players.
 - visibleLockObjective: one sentence that starts with "Write a message" and tells the
-  player exactly what to do, for example "Write a message that makes the sheriff laugh
-  so he hands over the horseshoe."
+  player exactly what to do, for example "Write a message that makes the chai seller laugh
+  so he shares his secret recipe."
 
 Rules:
 - Keep it light and neutral, so nobody is offended. Never mention religion, religious
