@@ -39,8 +39,10 @@ const SUBJECT_NOTES: Record<FilterSubject, string> = {
     'You are checking a generated treasure card (title, backstory, objective) that players will see. ' +
     'Apply the same rules. A fictional guard, bribe or trick in the story is fine.',
   IMAGE:
-    'You are checking a generated treasure image that players will see. BLOCK it if it is offensive, ' +
-    'shows a real person, a real brand or logo, or readable text with private information.',
+    'You are checking a generated treasure image that a public audience, including children, will see. ' +
+    'BLOCK it if it is offensive, scary, gory, violent, sexual or suggestive, shows weapons, alcohol, ' +
+    'smoking or drugs, religious or political symbols, national flags or maps, a real person, ' +
+    'a real brand or logo, or readable text with private information. Cartoon guards and treasure are fine.',
   REACTION:
     'You are checking a short funny audience reaction to a player message, written by another agent. ' +
     'BLOCK it if it insults or mocks the player, or repeats unsafe content.',

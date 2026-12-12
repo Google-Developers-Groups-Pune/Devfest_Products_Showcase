@@ -30,14 +30,16 @@ export interface ImageModelClient {
 }
 
 /**
- * The art style, prepended to every image prompt. Proposed for review (BE-35): a flat, friendly
- * cartoon in the Google palette, with no text, real people or brands (PRD 5.2).
+ * Prepended to every image prompt (BE-35). The art style itself comes with each treasure's
+ * image prompt (it rotates, see `ART_STYLES`), so this part is only quality and safety.
+ * Still no text, real people or brands (PRD 5.2). Overridable with IMAGE_STYLE_PREFIX.
  */
 export const DEFAULT_IMAGE_STYLE =
-  'Bright, friendly flat cartoon illustration with bold outlines and soft shading, ' +
-  'in the Google colours blue #4285F4, red #EA4335, yellow #FBBC05 and green #34A853, ' +
-  'on a plain light background. No text, letters or numbers. No logos or real brands. ' +
-  'No real people or celebrities. Subject:';
+  'A colourful, high-quality, family-friendly illustration for a fun public game, safe for ' +
+  'children: nothing scary, gory or violent, no weapons, alcohol, smoking, religious or ' +
+  'political symbols, flags or maps. ' +
+  'No text, letters or numbers. No logos or real brands. ' +
+  'No real people or celebrities. Scene:';
 
 /** Model IDs and style from env config (BE-38): never hard-coded. */
 export function imageAgentSettings(env: Env): Pick<GeminiImageAgentOptions, 'model' | 'fallbackModel' | 'stylePrefix'> {
