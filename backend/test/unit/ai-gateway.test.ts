@@ -181,10 +181,10 @@ describe('agentsConfig', () => {
     ]);
   });
 
-  it('uses the defaults from STORIES.md: image 45 s with 2 retries, emoji 2 s', () => {
+  it('uses the defaults from STORIES.md: image 45 s with 2 retries, emoji 4 s', () => {
     const config = agentsConfig(loadEnv({}));
     expect(config.image).toMatchObject({ timeoutMs: 45_000, maxRetries: 2 });
-    expect(config.emoji.timeoutMs).toBe(2_000);
+    expect(config.emoji.timeoutMs).toBe(4_000);
     expect(config.guard.model).toBe(UNCONFIGURED_MODEL);
   });
 });
