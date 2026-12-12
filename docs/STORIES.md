@@ -122,7 +122,7 @@ None. Every question has been answered and moved to Decisions. If the PRD, a scr
 
 **Engineering defaults.** These are values picked to make the contract concrete. They are not product rules, but tell us if any should differ:
 
-Login limit 5 tries per minute · Controller token 12 hours · join token 5 minutes · rejoin limit 10 per IP per minute · prompt throttle 5 per second · `timer:sync` every 3 seconds · filter regeneration 3 tries · image timeout 45 seconds with 2 retries · emoji timeout 2 seconds · name maximum 80 and ID maximum 128 characters · join codes 10 to 99 · signed image URLs 15 minutes and 4 hours · confirmation phrase `CLOSE EVENT` · no new sessions after closure until `event:reset` is run.
+Login limit 5 tries per minute · Controller token 12 hours · join token 5 minutes · rejoin limit 10 per IP per minute · prompt throttle 5 per second · `timer:sync` every 3 seconds · filter regeneration 3 tries · image timeout 45 seconds with 2 retries · emoji timeout 4 seconds · name maximum 80 and ID maximum 128 characters · join codes 10 to 99 · signed image URLs 15 minutes and 4 hours · confirmation phrase `CLOSE EVENT` · no new sessions after closure until `event:reset` is run.
 
 ## 4. Schedule
 

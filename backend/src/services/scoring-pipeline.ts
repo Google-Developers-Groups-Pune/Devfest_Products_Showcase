@@ -22,8 +22,8 @@ import { shapeFor, type RoundMonitorService } from './round-monitor.js';
 export const BLOCKED_MESSAGE = 'That prompt cannot be displayed. Try a different game-focused prompt.';
 export const FAILED_MESSAGE = 'We could not score that one. Please try again.';
 
-/** emojiAgent answers within 2 seconds or not at all (BE-18). The pipeline enforces it too. */
-export const EMOJI_TIMEOUT_MS = 2000;
+/** emojiAgent answers within 4 seconds or not at all (BE-18). The pipeline enforces it too. */
+export const EMOJI_TIMEOUT_MS = 4000;
 
 /** Prompts scored at the same time. Enough for 5 players typing fast; keeps the model quota safe. */
 export const DEFAULT_CONCURRENCY = 16;

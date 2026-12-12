@@ -24,7 +24,7 @@ export const UNCONFIGURED_MODEL = 'unconfigured';
  * Model IDs come only from env config (BE-38): a fast Flash-class model (`MODEL_GUARD`)
  * for filter, guard and emoji, which run in sequence for every prompt, and a stronger one
  * (`MODEL_TEXT`) for treasure text. Timeouts and retries are the engineering defaults
- * from STORIES.md section 3: image 45 seconds with 2 retries, emoji 2 seconds.
+ * from STORIES.md section 3: image 45 seconds with 2 retries, emoji 4 seconds.
  */
 export function agentsConfig(env: Env): AgentsConfig {
   const fast = env.MODEL_GUARD ?? UNCONFIGURED_MODEL;
@@ -34,6 +34,6 @@ export function agentsConfig(env: Env): AgentsConfig {
     filter: { model: fast, temperature: 0, timeoutMs: 10_000, maxRetries: 2 },
     // BE-17: temperature 0, a fixed seed and about 400 output tokens.
     guard: { model: fast, temperature: 0, seed: 7, maxOutputTokens: 400, timeoutMs: 15_000, maxRetries: 2 },
-    emoji: { model: fast, temperature: 0.8, timeoutMs: 2_000, maxRetries: 0 },
+    emoji: { model: fast, temperature: 0.8, timeoutMs: 4_000, maxRetries: 0 },
   };
 }
