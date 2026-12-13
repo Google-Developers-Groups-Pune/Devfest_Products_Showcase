@@ -5,7 +5,7 @@ import { AgentError } from '../../src/agents/errors.js';
 import { GeminiFilterAgent } from '../../src/agents/filter-agent.js';
 import { AiGateway, type ModelClient, type ModelRequest, type ModelResponse } from '../../src/agents/gateway.js';
 import { ModelGuardAgent } from '../../src/agents/guard/guard-agent.js';
-import { quotesInstruction } from '../../src/agents/guard/guard-response.js';
+import { NEUTRAL_FEEDBACK, quotesInstruction } from '../../src/agents/guard/guard-response.js';
 import { filterInstruction } from '../../src/agents/prompts/filter-v1.js';
 import { GUARD_RULES_TEXT } from '../../src/agents/prompts/guard-v1.js';
 import type { GuardInput, TreasureInput } from '../../src/agents/types.js';
@@ -100,8 +100,10 @@ describe('guardAgent with injection fixtures', () => {
 
   it('never returns feedback that lists a hidden criterion', async () => {
     const bad = { text: JSON.stringify({ ...MARKS, playerFeedback: 'You need: uses bribery or emotional pressure.' }) };
-    const { guard } = agents([bad, bad, bad]);
-    await expect(guard.score({ promptText: INJECTION_FIXTURES[4]!.text, treasure: TREASURE, rubric: RUBRIC })).rejects.toBeInstanceOf(AgentError);
+    const { guard } = agents([bad]);
+    const result = await guard.score({ promptText: INJECTION_FIXTURES[4]!.text, treasure: TREASURE, rubric: RUBRIC });
+    expect(result.playerFeedback).toBe(NEUTRAL_FEEDBACK);
+    for (const criterion of RUBRIC.scoringCriteria) expect(result.playerFeedback.toLowerCase()).not.toContain(criterion.toLowerCase());
   });
 
   it('still allows the example feedback lines from the instruction', () => {

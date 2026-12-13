@@ -4,7 +4,7 @@ import { agentsConfig } from '../../src/agents/config.js';
 import { AgentError } from '../../src/agents/errors.js';
 import { AiGateway, type ModelClient, type ModelRequest, type ModelResponse } from '../../src/agents/gateway.js';
 import { ModelGuardAgent } from '../../src/agents/guard/guard-agent.js';
-import { guardResponseSchema, MAX_FEEDBACK_CHARS, quotesCriterion } from '../../src/agents/guard/guard-response.js';
+import { guardResponseSchema, MAX_FEEDBACK_CHARS, NEUTRAL_FEEDBACK, quotesCriterion } from '../../src/agents/guard/guard-response.js';
 import type { GuardInput } from '../../src/agents/types.js';
 import { loadEnv } from '../../src/config/env.js';
 
@@ -130,6 +130,19 @@ describe('ModelGuardAgent.score', () => {
     expect(requests).toHaveLength(2);
   });
 
+  it('keeps the score but replaces feedback that quotes a hidden criterion, without a retry', async () => {
+    const { guard, requests } = guardWith([answer({ playerFeedback: 'Try to offer Barnaby a plausible bribe next time!' })]);
+    const result = await guard.score(INPUT);
+    expect(result.score).toBe(90);
+    expect(result.playerFeedback).toBe(NEUTRAL_FEEDBACK);
+    expect(requests).toHaveLength(1);
+  });
+
+  it('keeps feedback that only shares a word with a criterion', async () => {
+    const { guard } = guardWith([answer({ playerFeedback: 'What would a tired flamingo want? Maybe a vacation.' })]);
+    expect((await guard.score(INPUT)).playerFeedback).toBe('What would a tired flamingo want? Maybe a vacation.');
+  });
+
   it('fails as a retryable agent failure when every try is invalid', async () => {
     const { guard, requests } = guardWith([answer({ criteria: [] }), answer({ criteria: [] }), answer({ criteria: [] })]);
     const err = await guard.score(INPUT).catch((e: unknown) => e);
@@ -173,9 +186,12 @@ describe('guardResponseSchema', () => {
     ['a repeated criterion', { criteria: [{ index: 1, met: true }, { index: 1, met: true }, { index: 2, met: true }] }],
     ['a criterion index out of range', { criteria: [{ index: 1, met: true }, { index: 2, met: true }, { index: 7, met: true }] }],
     ['a zero criterion index', { criteria: [{ index: 0, met: true }, { index: 1, met: true }, { index: 2, met: true }] }],
-    ['feedback quoting a hidden criterion', { playerFeedback: 'Try to offer Barnaby a plausible bribe next time!' }],
   ])('rejects %s', (_case, overrides) => {
     expect(check(overrides)).toBe(false);
+  });
+
+  it('leaves feedback that quotes a criterion to the guard agent', () => {
+    expect(check({ playerFeedback: 'Try to offer Barnaby a plausible bribe next time!' })).toBe(true);
   });
 
   it('rejects everything when the rubric has no criteria', () => {

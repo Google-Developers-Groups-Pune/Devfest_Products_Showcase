@@ -2,6 +2,12 @@ import { z } from 'zod';
 import { MARK_LIMITS } from '../../domain/scoring/guard-score.js';
 import { GUARD_RULES_TEXT } from '../prompts/guard-v1.js';
 
+/**
+ * Shown instead of feedback that quotes a hidden criterion. The marks are still valid, so the
+ * score stands: only the sentence would give the criterion away.
+ */
+export const NEUTRAL_FEEDBACK = 'Interesting try! Think about what this guard really wants.';
+
 /** Feedback is "one short sentence". Anything longer is treated as invalid output. */
 export const MAX_FEEDBACK_CHARS = 200;
 
@@ -19,7 +25,11 @@ const GuardResponseShape = z.object({
  * The response schema for one call, checked against the pinned rubric. The AI gateway (BE-14)
  * validates the model's answer with it, and any failure is a retryable INVALID_OUTPUT:
  * a mark out of range, criteria that do not match the rubric one for one, or feedback that
- * quotes a hidden criterion. Issue messages never contain the answer or the rubric.
+ * quotes the system instruction. Issue messages never contain the answer or the rubric.
+ *
+ * Feedback that quotes a hidden criterion is not invalid: the guard agent replaces the
+ * sentence with `NEUTRAL_FEEDBACK` and keeps the score. At temperature 0 with a fixed seed a
+ * retry usually returns the same sentence, so rejecting it failed the whole prompt.
  */
 export function guardResponseSchema(scoringCriteria: readonly string[]) {
   return GuardResponseShape.superRefine((r, ctx) => {
@@ -28,9 +38,6 @@ export function guardResponseSchema(scoringCriteria: readonly string[]) {
     const matchesRubric = n > 0 && r.criteria.length === n && indexes.size === n && [...indexes].every((i) => i <= n);
     if (!matchesRubric) {
       ctx.addIssue({ code: 'custom', path: ['criteria'], message: `Expected criteria 1 to ${n}, once each` });
-    }
-    if (quotesCriterion(r.playerFeedback, scoringCriteria)) {
-      ctx.addIssue({ code: 'custom', path: ['playerFeedback'], message: 'Feedback quotes a hidden criterion' });
     }
     if (quotesInstruction(r.playerFeedback)) {
       ctx.addIssue({ code: 'custom', path: ['playerFeedback'], message: 'Feedback quotes the system instruction' });
