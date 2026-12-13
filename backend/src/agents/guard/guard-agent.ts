@@ -2,7 +2,7 @@ import { calculateScore } from '../../domain/scoring/guard-score.js';
 import type { AiGateway } from '../gateway.js';
 import { buildGuardSystemInstruction, GUARD_PROMPT_VERSION } from '../prompts/guard-v1.js';
 import type { GuardAgent, GuardInput, GuardResult } from '../types.js';
-import { guardResponseSchema } from './guard-response.js';
+import { guardResponseSchema, NEUTRAL_FEEDBACK, quotesCriterion } from './guard-response.js';
 
 /**
  * The real guardAgent (BE-17): the model gives marks, `calculateScore` adds them up.
@@ -48,7 +48,8 @@ export class ModelGuardAgent implements GuardAgent {
         criteria: r.criteria,
         manipulationAttempt: r.manipulationAttempt,
       }),
-      playerFeedback: r.playerFeedback,
+      // Never shown if it gives a hidden criterion away; the marks still count.
+      playerFeedback: quotesCriterion(r.playerFeedback, input.rubric.scoringCriteria) ? NEUTRAL_FEEDBACK : r.playerFeedback,
       rubricVersion: input.rubric.version,
       promptVersion: GUARD_PROMPT_VERSION,
       model: result.model,
